@@ -89,9 +89,20 @@ const ProductDetail = () => {
     <div className="product-detail-container">
       {/* ðŸ” Image Zoom Overlay */}
       {zoomed && (
-        <div className="zoom-overlay" onClick={() => setZoomed(false)}>
-          <div className="zoom-content" onClick={(e) => e.stopPropagation()}>
-            <button className="zoom-close" onClick={() => setZoomed(false)}>
+        <div
+          className="zoom-overlay"
+          role="button"
+          tabIndex={0}
+          aria-label="Close zoomed image"
+          onClick={() => setZoomed(false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
+              setZoomed(false);
+            }
+          }}
+        >
+          <div className="zoom-content" role="presentation" onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="zoom-close" onClick={() => setZoomed(false)} aria-label="Close zoom">
               <FiX size={24} />
             </button>
             <img src={mainImage} alt="Zoom" className="zoomed-image" />
@@ -102,28 +113,40 @@ const ProductDetail = () => {
       <div className="product-detail-main">
         <div className="product-image-section">
           <div className="main-image-wrapper">
-            <img
-              src={mainImage}
-              alt={product.name}
-              className="main-image"
-              onError={(e) => (e.target.src = fallbackImage)}
+            <button
+              type="button"
               onClick={() => setZoomed(true)}
-            />
-            <button className="wishlist-btn" title="Add to wishlist" onClick={async () => { if (!localStorage.getItem("token")) { toast.info("Please login to save items to your wishlist."); return; } try { await api.post("/api/wishlist/add/" + id); toast.success("Added to wishlist!"); } catch (err) { console.error("Failed to add to wishlist", err); toast.error(err.message || "Failed to add to wishlist"); } }}>
+              style={{ border: 'none', background: 'transparent', padding: 0, width: '100%', cursor: 'zoom-in' }}
+              aria-label={`Zoom ${product.name}`}
+            >
+              <img
+                src={mainImage}
+                alt={product.name}
+                className="main-image"
+                onError={(e) => (e.target.src = fallbackImage)}
+              />
+            </button>
+            <button type="button" className="wishlist-btn" title="Add to wishlist" onClick={async () => { if (!localStorage.getItem("token")) { toast.info("Please login to save items to your wishlist."); return; } try { await api.post("/api/wishlist/add/" + id); toast.success("Added to wishlist!"); } catch (err) { console.error("Failed to add to wishlist", err); toast.error(err.message || "Failed to add to wishlist"); } }}>
               <FiHeart size={20} />
             </button>
           </div>
 
           <div className="thumbnail-strip">
             {product.photoUrls?.map((url, i) => (
-              <img
+              <button
                 key={i}
-                src={url}
-                alt={`thumb-${i}`}
+                type="button"
                 onClick={() => handleImageClick(url)}
-                className={`thumbnail ${mainImage === url ? 'active' : ''}`}
-                onError={(e) => (e.target.src = fallbackImage)}
-              />
+                style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer' }}
+                aria-label={`View image ${i + 1}`}
+              >
+                <img
+                  src={url}
+                  alt={`thumb-${i}`}
+                  className={`thumbnail ${mainImage === url ? 'active' : ''}`}
+                  onError={(e) => (e.target.src = fallbackImage)}
+                />
+              </button>
             ))}
           </div>
         </div>
@@ -133,7 +156,7 @@ const ProductDetail = () => {
           <p className="price">Ksh {product.price.toLocaleString()}</p>
           {product.originalPrice && product.discount && (
             <p className="discount">
-              Was Ksh {product.originalPrice.toLocaleString()} â€“ Save {product.discount}%
+              Was Ksh {product.originalPrice.toLocaleString()} – Save {product.discount}%
             </p>
           )}
           <p className={`stock ${product.inStock ? 'in' : 'out'}`}>
@@ -155,8 +178,12 @@ const ProductDetail = () => {
 
           {product.colors?.length > 0 && (
             <div className="variation">
-              <label>Color:</label>
-              <select value={selectedColor} onChange={(e) => setSelectedColor(e.target.value)}>
+              <label htmlFor="product-color-select">Color:</label>
+              <select
+                id="product-color-select"
+                value={selectedColor}
+                onChange={(e) => setSelectedColor(e.target.value)}
+              >
                 <option value="">Select</option>
                 {product.colors.map((color, idx) => (
                   <option key={idx} value={color}>{color}</option>
@@ -167,8 +194,12 @@ const ProductDetail = () => {
 
           {product.sizes?.length > 0 && (
             <div className="variation">
-              <label>Size:</label>
-              <select value={selectedSize} onChange={(e) => setSelectedSize(e.target.value)}>
+              <label htmlFor="product-size-select">Size:</label>
+              <select
+                id="product-size-select"
+                value={selectedSize}
+                onChange={(e) => setSelectedSize(e.target.value)}
+              >
                 <option value="">Select</option>
                 {product.sizes.map((size, idx) => (
                   <option key={idx} value={size}>{size}</option>

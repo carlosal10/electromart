@@ -1,6 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { vi } from "vitest";
 
 import App from "../App";
 
@@ -35,7 +36,7 @@ describe("App storefront tests", () => {
   const originalFetch = global.fetch;
 
   beforeEach(() => {
-    global.fetch = jest.fn((input) => {
+    global.fetch = vi.fn((input) => {
       const url = String(input?.url || input || "");
 
       if (url.includes("/api/hero")) return mockResponse([]);

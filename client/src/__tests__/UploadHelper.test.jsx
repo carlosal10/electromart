@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import { uploadAdminImage } from "../utils/uploads";
 
 const mockJsonResponse = (data, status = 200) =>
@@ -34,7 +35,7 @@ describe("uploadAdminImage helper", () => {
   });
 
   it("rejects unsupported MIME types before calling the network", async () => {
-    global.fetch = jest.fn();
+    global.fetch = vi.fn();
     const badFile = new File(["hello"], "doc.pdf", { type: "application/pdf" });
 
     await expect(uploadAdminImage(badFile)).rejects.toThrow(/Unsupported image format/i);
@@ -42,7 +43,7 @@ describe("uploadAdminImage helper", () => {
   });
 
   it("requests a signed signature and uploads to Cloudinary returning secure_url", async () => {
-    global.fetch = jest.fn((input) => {
+    global.fetch = vi.fn((input) => {
       const url = String(input);
       if (url.includes("/api/uploads/signature")) {
         return mockJsonResponse({

@@ -1,6 +1,8 @@
-// CRA testing setup
-import '@testing-library/jest-dom';
-import { TextDecoder, TextEncoder } from 'util';
+// Vitest + Testing Library setup
+import '@testing-library/jest-dom/vitest';
+import { cleanup } from '@testing-library/react';
+import { afterEach } from 'vitest';
 
-global.TextDecoder = TextDecoder;
-global.TextEncoder = TextEncoder;
+afterEach(() => {
+  cleanup();
+});

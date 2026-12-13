@@ -8,10 +8,10 @@ const FloatingCart = ({ onClick }) => {
   const { totalItems } = useCart();
 
   return (
-    <div className="floating-cart" onClick={onClick}>
+    <button type="button" className="floating-cart" onClick={onClick} aria-label="Open cart">
       <FiShoppingCart size={24} />
       {totalItems > 0 && <span className="cart-count">{totalItems}</span>}
-    </div>
+    </button>
   );
 };
 

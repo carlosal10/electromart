@@ -1,5 +1,6 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { vi } from "vitest";
 
 import Profile from "../pages/Profile";
 import ReviewSection from "../components/ReviewSection";
@@ -37,7 +38,7 @@ describe("Customer Profile order history and Product Reviews", () => {
   });
 
   it("renders profile details and customer order history with M-Pesa receipt", async () => {
-    global.fetch = jest.fn((input) => {
+    global.fetch = vi.fn((input) => {
       const url = String(input);
       if (url.includes("/api/profile")) {
         return mockJsonResponse({
@@ -72,7 +73,7 @@ describe("Customer Profile order history and Product Reviews", () => {
   });
 
   it("loads existing reviews and lets an authenticated customer submit a review", async () => {
-    global.fetch = jest.fn((input, init) => {
+    global.fetch = vi.fn((input, init) => {
       if (init?.method === "POST") {
         return mockJsonResponse(
           {

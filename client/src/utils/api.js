@@ -8,11 +8,14 @@ const normalizeBaseUrl = (baseUrl = '') => {
 
 const readEnvBase = () => {
   let v = '';
-  // Prefer the env variable injected at build time (React exposes only REACT_APP_ prefixed vars).
-  if (typeof process !== 'undefined' && process.env?.REACT_APP_API_BASE_URL) {
-    v = process.env.REACT_APP_API_BASE_URL;
+  // Prefer build-time Vite env variables (supports both VITE_ and legacy REACT_APP_ prefixes).
+  const metaEnv = typeof import.meta !== 'undefined' ? import.meta.env : undefined;
+  if (metaEnv?.VITE_API_BASE_URL) {
+    v = metaEnv.VITE_API_BASE_URL;
+  } else if (metaEnv?.REACT_APP_API_BASE_URL) {
+    v = metaEnv.REACT_APP_API_BASE_URL;
   } else if (typeof window !== 'undefined' && window.__API_BASE__) {
-    // Next, use a runtime override if defined on the window (set in public/index.html).
+    // Next, use a runtime override if defined on the window (set in index.html).
     v = window.__API_BASE__;
   }
   // If neither environment nor window override is provided, fall back to the deployed API origin.
@@ -56,7 +59,11 @@ const parseStrictJson = async (res, { expectJson = true } = {}) => {
   // If not ok, try to parse error message but include diagnostics
   if (!res.ok) {
     let msg = 'Request failed';
-    try { msg = (raw && JSON.parse(raw)?.error) || res.statusText || msg; } catch {}
+    try {
+      msg = (raw && JSON.parse(raw)?.error) || res.statusText || msg;
+    } catch {
+      // Non-JSON error body; keep statusText fallback
+    }
     const hint = `url=${url} status=${status} type=${contentType} body~="${firstBytes(raw)}"`;
     throw new Error(`${msg} [${hint}]`);
   }

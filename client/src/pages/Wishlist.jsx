@@ -43,12 +43,17 @@ const Wishlist = () => {
         <div className="wishlist-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
           {items.map(item => (
             <div key={item._id} className="wishlist-item" style={{ border: '1px solid #eee', padding: '1rem', borderRadius: '6px' }}>
-              <img
-                src={item.photoUrls?.[0] || 'https://via.placeholder.com/150'}
-                alt={item.name}
-                style={{ width: '100%', height: '140px', objectFit: 'cover', borderRadius: '4px' }}
+              <button
+                type="button"
                 onClick={() => navigate('/product/' + item._id)}
-              />
+                style={{ border: 'none', background: 'transparent', padding: 0, width: '100%', cursor: 'pointer' }}
+              >
+                <img
+                  src={item.photoUrls?.[0] || 'https://via.placeholder.com/150'}
+                  alt={item.name}
+                  style={{ width: '100%', height: '140px', objectFit: 'cover', borderRadius: '4px' }}
+                />
+              </button>
               <h3 style={{ margin: '0.5rem 0' }}>{item.name}</h3>
               <p>Ksh {item.price?.toLocaleString()}</p>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>

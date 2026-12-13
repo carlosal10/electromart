@@ -1,6 +1,7 @@
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { vi } from "vitest";
 
 import AdminRoute from "../admin/AdminRoute";
 
@@ -50,7 +51,7 @@ describe("AdminRoute", () => {
   });
 
   it("calls /api/auth/me and allows admin users", async () => {
-    global.fetch = jest.fn(() =>
+    global.fetch = vi.fn(() =>
       mockJsonResponse({ id: "u1", email: "admin@test.com", role: "admin" })
     );
 
@@ -61,7 +62,7 @@ describe("AdminRoute", () => {
   });
 
   it("redirects non-admin users to /forbidden", async () => {
-    global.fetch = jest.fn(() =>
+    global.fetch = vi.fn(() =>
       mockJsonResponse({ id: "u2", email: "user@test.com", role: "user" })
     );
 
@@ -71,7 +72,7 @@ describe("AdminRoute", () => {
   });
 
   it("redirects unauthenticated users to /login", async () => {
-    global.fetch = jest.fn(() => mockJsonResponse({ error: "Unauthorized" }, 401));
+    global.fetch = vi.fn(() => mockJsonResponse({ error: "Unauthorized" }, 401));
 
     renderAdminRoute();
 

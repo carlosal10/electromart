@@ -136,10 +136,10 @@ Completed in baseline hardening slices:
 - Phase 1: User `role` schema, JWT role claims, `/api/auth/me` admin route fix, authenticated admin forms, `scripts/promote-admin.js`, and data-backed `/api/admin` + dashboard views (`Overview`, `Orders`, `Products`, `Users`).
 - Phase 2: Product schema (`seasonalOffer`, `bestChoice`, indexes), safe search regex & partial `PUT` updates, and normalized `{ products }` storefront parsing.
 - Phase 3: Server-authoritative order pricing & stock checks, consolidated `MPESA_*` config, authenticated STK Push charging `order.totalCost`, and idempotent Daraja callbacks with stock decrement.
-- Phase 4/5 (core server): Global API rate limits, `100kb` JSON body limits, redacted audit logging, `x-request-id` correlation, centralized JSON error handling, and `/health` + `/ready` probes.
+- Phase 4/5 (core server): Global API rate limits, `100kb` JSON body limits, redacted audit logging, `x-request-id` correlation, centralized JSON error handling, `/health` + `/ready` probes, and admin-only signed Cloudinary upload signatures (`/api/uploads/signature`).
+- Phase 6 (storefront & bundler): Customer Order History on Profile, interactive product reviews (`ReviewSection`), keyboard accessibility fixes across storefront components, and `client/` migrated from legacy Create React App to Vite + Vitest (0 production client `npm audit` vulnerabilities).
 
 Remaining items before full commercial launch:
 
-- Client dependency tree still uses legacy `react-scripts@5` (Create React App); migrating the client bundler to Vite will resolve the remaining high/critical transitive audit advisories.
-- Cloudinary uploads currently use an unsigned frontend preset; move to signed server-issued upload signatures with file-type/size enforcement.
-- Add uptime/error alerting, staging environment promotion, and legal/policy pages (privacy, terms, returns).
+- Configure uptime/error alerting and staging-to-production release promotion.
+- Add legal/policy pages (privacy policy, terms of service, refund/return policy) and transactional email/SMS receipts.

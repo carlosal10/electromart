@@ -178,7 +178,15 @@ const Home = () => {
                 <div
                   key={product._id}
                   className="card"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => handleCardClick(product._id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleCardClick(product._id);
+                    }
+                  }}
                 >
                   <div className="imageWrapper">
                     <img

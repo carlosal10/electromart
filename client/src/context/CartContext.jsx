@@ -1,5 +1,9 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { v4 as uuidv4 } from 'uuid';
+
+const createSessionOrderId = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `ord-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 const CartContext = createContext();
 export const useCart = () => useContext(CartContext);
@@ -18,7 +22,7 @@ export const CartProvider = ({ children }) => {
     const saved = localStorage.getItem('orderId');
     if (saved) return saved;
 
-    const newId = uuidv4();
+    const newId = createSessionOrderId();
     localStorage.setItem('orderId', newId);
     return newId;
   });
@@ -70,7 +74,7 @@ export const CartProvider = ({ children }) => {
   const clearCart = () => {
     setCart([]);
     localStorage.removeItem('cart');
-    const newId = uuidv4();
+    const newId = createSessionOrderId();
     setOrderId(newId);
     localStorage.setItem('orderId', newId);
   };

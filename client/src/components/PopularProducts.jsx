@@ -53,7 +53,15 @@ const PopularProducts = ({ limit = 8 }) => {
             <div
               key={product._id}
               className={`card ${!product.inStock ? 'disabled' : ''}`}
+              role="button"
+              tabIndex={0}
               onClick={() => handleCardClick(product._id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleCardClick(product._id);
+                }
+              }}
             >
               <div className="imageWrapper">
                 <img

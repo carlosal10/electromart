@@ -57,7 +57,7 @@ export default function Login() {
       });
 
       // Dev diagnostics for this exact issue
-      if (process.env.NODE_ENV !== 'production') {
+      if (import.meta.env?.DEV) {
         const r = loginResp || {};
         const data = r.data;
         console.info('[login] diagnostics:',

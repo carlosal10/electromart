@@ -38,9 +38,20 @@ module.exports = {
       },
     },
     {
+      files: ['client/vite.config.js'],
+      env: {
+        node: true,
+        browser: false,
+      },
+    },
+    {
       files: ['**/__tests__/**/*.{js,jsx}', '**/*.test.{js,jsx}'],
       env: {
         jest: true,
+        node: true,
+      },
+      globals: {
+        vi: 'readonly',
       },
     },
   ],

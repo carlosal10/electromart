@@ -1,6 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { vi } from "vitest";
 
 import CartPage from "../pages/CartPage";
 import { CartContext } from "../context/CartContext";
@@ -38,8 +39,8 @@ describe("CartPage checkout flow", () => {
   });
 
   it("creates order on server first, then requests M-Pesa STK Push with orderId and phone", async () => {
-    const clearCart = jest.fn();
-    global.fetch = jest.fn((input) => {
+    const clearCart = vi.fn();
+    global.fetch = vi.fn((input) => {
       const url = String(input);
       if (url.includes("/api/orders")) {
         return mockJsonResponse(
@@ -74,8 +75,8 @@ describe("CartPage checkout flow", () => {
                 description: "Car audio",
               },
             ],
-            updateQuantity: jest.fn(),
-            removeFromCart: jest.fn(),
+            updateQuantity: vi.fn(),
+            removeFromCart: vi.fn(),
             clearCart,
             totalItems: 1,
             totalCost: 15000,

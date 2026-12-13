@@ -1,5 +1,6 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { vi } from "vitest";
 
 import AdminOverview from "../admin/AdminOverview";
 import AdminOrders from "../admin/AdminOrders";
@@ -34,7 +35,7 @@ describe("Admin dashboard views", () => {
   });
 
   it("renders store metrics and recent orders in AdminOverview", async () => {
-    global.fetch = jest.fn(() =>
+    global.fetch = vi.fn(() =>
       mockJsonResponse({
         metrics: {
           totalRevenue: 95000,
@@ -66,7 +67,7 @@ describe("Admin dashboard views", () => {
   });
 
   it("loads orders and updates order status in AdminOrders", async () => {
-    global.fetch = jest.fn((input, init) => {
+    global.fetch = vi.fn((input, init) => {
       const url = String(input);
       if (init?.method === "PATCH") {
         return mockJsonResponse({
@@ -110,7 +111,7 @@ describe("Admin dashboard views", () => {
   });
 
   it("loads products and toggles stock in AdminProducts", async () => {
-    global.fetch = jest.fn((input, init) => {
+    global.fetch = vi.fn((input, init) => {
       if (init?.method === "PUT") {
         return mockJsonResponse({
           product: {
@@ -150,7 +151,7 @@ describe("Admin dashboard views", () => {
   });
 
   it("loads users and promotes a user to admin in AdminUsers", async () => {
-    global.fetch = jest.fn((input, init) => {
+    global.fetch = vi.fn((input, init) => {
       if (init?.method === "PATCH") {
         return mockJsonResponse({
           user: {
