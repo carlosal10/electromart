@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { toast } from 'react-toastify';
 import { api } from '../../utils/api';
+import { uploadAdminImage } from '../../utils/uploads';
 import './FormStyles.css';
 
 const AddBannerForm = () => {
@@ -22,26 +23,16 @@ const AddBannerForm = () => {
   };
 
   const handleImageUpload = async (e) => {
-    const file = e.target.files[0];
+    const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
 
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('upload_preset', 'ecom_public_upload');
-
     try {
-      const res = await fetch('https://api.cloudinary.com/v1_1/dderoi7rp/image/upload', {
-        method: 'POST',
-        body: formData,
-      });
-      const data = await res.json();
-      if (data.secure_url) {
-        setForm((prev) => ({ ...prev, imageUrl: data.secure_url }));
-        toast.success('Banner image uploaded!');
-      }
-    } catch {
-      toast.error('Image upload failed.');
+      const secureUrl = await uploadAdminImage(file, 'electromart/banners');
+      setForm((prev) => ({ ...prev, imageUrl: secureUrl }));
+      toast.success('Banner image uploaded!');
+    } catch (err) {
+      toast.error(err.message || 'Image upload failed.');
     } finally {
       setUploading(false);
     }

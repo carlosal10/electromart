@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
-import { apiUrl } from '../../utils/api';
+import { api } from '../../utils/api';
+import { uploadAdminImage } from '../../utils/uploads';
 import './FormStyles.css'; // Shared styling for all forms
 
 const ProductForm = ({ onSubmit }) => {
@@ -14,8 +15,8 @@ const ProductForm = ({ onSubmit }) => {
     colors: '',
     sizes: '',
     photoUrls: [],
-    isPopular: false, // ✅ Popular flag
-    highlightTag: '', // ✅ New: for "seasonal-offer", "best-choice", etc.
+    isPopular: false,
+    highlightTag: '',
   });
 
   const [categories, setCategories] = useState([]);
@@ -23,14 +24,12 @@ const ProductForm = ({ onSubmit }) => {
   const [subcategory, setSubcategory] = useState('');
   const [brand, setBrand] = useState('');
   const [previews, setPreviews] = useState([]);
-  
 
   useEffect(() => {
     async function fetchCategories() {
       try {
-        const res = await fetch(apiUrl('/api/categories'));
-        const data = await res.json();
-        setCategories(data);
+        const { data } = await api.get('/api/categories');
+        setCategories(Array.isArray(data) ? data : []);
       } catch (err) {
         toast.error('Failed to load categories');
       }
@@ -54,32 +53,22 @@ const ProductForm = ({ onSubmit }) => {
   };
 
   const handleImageChange = async e => {
-    const files = Array.from(e.target.files);
+    const files = Array.from(e.target.files || []);
     const uploads = [];
-    const previews = [];
+    const nextPreviews = [];
 
-    for (let file of files) {
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('upload_preset', 'ecom_public_upload');
-
+    for (const file of files) {
       try {
-        const res = await fetch('https://api.cloudinary.com/v1_1/dderoi7rp/image/upload', {
-          method: 'POST',
-          body: formData,
-        });
-        const data = await res.json();
-        if (data.secure_url) {
-          uploads.push(data.secure_url);
-          previews.push(data.secure_url);
-        }
-      } catch {
-        toast.error('Image upload failed');
+        const secureUrl = await uploadAdminImage(file, 'electromart/products');
+        uploads.push(secureUrl);
+        nextPreviews.push(secureUrl);
+      } catch (err) {
+        toast.error(err.message || 'Image upload failed');
       }
     }
 
     setForm(prev => ({ ...prev, photoUrls: uploads }));
-    setPreviews(previews);
+    setPreviews(nextPreviews);
   };
 
   const handleSubmit = e => {

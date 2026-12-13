@@ -18,6 +18,7 @@ import wishlistRoutes from './routes/wishlist.js';
 import reviewRoutes from './routes/reviews.js';
 import profileRoutes from './routes/profile.js';
 import adminRoutes from './routes/admin.js';
+import uploadRoutes from './routes/uploads.js';
 
 import { env } from './config/env.js';
 import { logger } from './utils/logger.js';
@@ -157,6 +158,7 @@ export const createApp = () => {
   app.use('/api/wishlist', wishlistRoutes);
   app.use('/api/reviews', reviewRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/uploads', uploadRoutes);
 
   // Return clean JSON 404 for unknown API paths
   app.use('/api', (_req, res) => {
