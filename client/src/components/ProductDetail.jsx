@@ -4,6 +4,7 @@ import { FiTruck, FiShoppingCart, FiHeart, FiX } from 'react-icons/fi';
 import { toast } from 'react-toastify';
 import { useCart } from '../context/CartContext';
 import { api, apiUrl, extractProducts } from '../utils/api';
+import ReviewSection from './ReviewSection';
 import './ProductDetail.css';
 
 const fallbackImage = '/images/fallback.jpg';
@@ -187,6 +188,8 @@ const ProductDetail = () => {
           </button>
         </div>
       </div>
+
+      <ReviewSection productId={id} />
 
       <div className="product-suggestions">
         <h3>Other Products You May Like</h3>
