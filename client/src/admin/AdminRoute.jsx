@@ -5,7 +5,7 @@ import { api } from '../utils/api';
 
 /**
  * AdminRoute: Protects admin-only pages
- * - Verifies JWT token by calling /auth/me
+ * - Verifies JWT token by calling /api/auth/me
  * - Redirects to /login if unauthenticated
  * - Redirects to /forbidden if not an admin
  * - Works for both wrapper and nested <Route> usage
@@ -19,7 +19,7 @@ const AdminRoute = ({ children }) => {
 
     (async () => {
       try {
-        const { data } = await api.get('/auth/me'); // server verifies token & returns {role}
+        const { data } = await api.get('/api/auth/me'); // server verifies token & returns {role}
         if (!cancelled) {
           const authed = !!data?.id;
           const allowed = data?.role === 'admin';

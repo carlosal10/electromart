@@ -1,4 +1,3 @@
-
 // File: server/routes/auth.js
 import express from 'express';
 import bcrypt from 'bcrypt';
@@ -6,82 +5,99 @@ import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import User from '../models/User.js';
 import { requireAuth } from '../middleware/auth.js';
+import { logger } from '../utils/logger.js';
 
 const router = express.Router();
 
-// ✅ Signup Route
+// Signup Route
 router.post('/signup', async (req, res) => {
-  const { name, email, phone, password } = req.body || {};
-  if (!name || !email || !phone || !password)
-    return res.status(400).json({ error: 'All fields are required' });
-
-  const exists = await User.findOne({ $or: [{ email }, { phone }] });
-  if (exists) return res.status(409).json({ error: 'User already exists' });
-
-  const hash = await bcrypt.hash(password, 10);
-  const user = new User({ name, email, phone, password: hash });
-  await user.save();
-
-  res.set('Cache-Control', 'no-store');
-  return res.json({ message: 'Signup successful' });
-});
-
-// ✅ Login Route
-router.post('/login', async (req, res) => {
-  const { emailOrPhone, password } = req.body || {};
-  console.info('[auth] POST /login for', emailOrPhone || 'unknown');
-
-  const user = await User.findOne({ $or: [{ email: emailOrPhone }, { phone: emailOrPhone }] });
-  if (!user || !(await bcrypt.compare(password, user.password)))
-    return res.status(401).json({ error: 'Invalid credentials' });
-
-  const token = jwt.sign({ id: user._id }, env.JWT_SECRET, { expiresIn: '7d' });
-
-  res.set('Cache-Control', 'no-store');
   try {
-    const decoded = jwt.verify(token, env.JWT_SECRET);
-    console.info('[auth] issued token for user id:', decoded.id);
-  } catch (e) {
-    console.warn('[auth] local verify failed:', e?.message);
-  }
-
-  return res.json({ token });
-});
-
-// ✅ Me
-router.get('/me', requireAuth, async (req, res) => {
-  try {
-    if (env.NODE_ENV !== 'production') {
-      // WHY: field debugging when client claims “could not verify session”
-      console.info('[auth] /me Authorization header:', req.headers.authorization || '(none)');
+    const { name, email, phone, password } = req.body || {};
+    if (!name?.trim() || !email?.trim() || !phone?.trim() || !password) {
+      return res.status(400).json({ error: 'All fields are required' });
+    }
+    if (String(password).length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters' });
     }
 
-    const user = await User.findById(req.user.id).select('email role');
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const normalizedPhone = String(phone).trim();
+
+    const exists = await User.findOne({
+      $or: [{ email: normalizedEmail }, { phone: normalizedPhone }],
+    });
+    if (exists) return res.status(409).json({ error: 'User already exists' });
+
+    const hash = await bcrypt.hash(password, 10);
+    // Always assign the default 'user' role on public signup regardless of request body.
+    const user = new User({
+      name: String(name).trim(),
+      email: normalizedEmail,
+      phone: normalizedPhone,
+      password: hash,
+      role: 'user',
+    });
+    await user.save();
+
+    res.set('Cache-Control', 'no-store');
+    return res.status(201).json({ message: 'Signup successful' });
+  } catch (err) {
+    logger.error({ err }, 'Error in /api/auth/signup');
+    return res.status(500).json({ error: 'Signup failed' });
+  }
+});
+
+// Login Route
+router.post('/login', async (req, res) => {
+  try {
+    const { emailOrPhone, password } = req.body || {};
+    if (!emailOrPhone?.trim() || !password) {
+      return res.status(400).json({ error: 'Email or phone and password are required' });
+    }
+
+    const identifier = String(emailOrPhone).trim();
+    const user = await User.findOne({
+      $or: [{ email: identifier.toLowerCase() }, { phone: identifier }],
+    });
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+      return res.status(401).json({ error: 'Invalid credentials' });
+    }
+
+    const role = user.role || 'user';
+    const token = jwt.sign(
+      { id: user._id.toString(), role, email: user.email },
+      env.JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    res.set('Cache-Control', 'no-store');
+    return res.json({
+      token,
+      user: { id: user._id, name: user.name, email: user.email, role },
+    });
+  } catch (err) {
+    logger.error({ err }, 'Error in /api/auth/login');
+    return res.status(500).json({ error: 'Login failed' });
+  }
+});
+
+// Me
+router.get('/me', requireAuth, async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select('name email role');
     if (!user) return res.status(404).json({ error: 'User not found' });
 
     res.set('Cache-Control', 'no-store');
-    return res.json({ id: user._id, email: user.email, role: user.role || 'user' });
+    return res.json({
+      id: user._id,
+      name: user.name,
+      email: user.email,
+      role: user.role || 'user',
+    });
   } catch (err) {
-    console.error('Error in /api/auth/me', err);
+    logger.error({ err }, 'Error in /api/auth/me');
     return res.status(500).json({ error: 'Could not verify session' });
   }
 });
-
-// Dev-only debug route (do NOT enable in prod)
-if (env.NODE_ENV !== 'production') {
-  router.post('/_debug/decode', (req, res) => {
-    const bearer = (req.headers.authorization || '').split(' ')[1];
-    const token = req.body?.token || bearer;
-    if (!token) return res.status(400).json({ error: 'token is required in body or Authorization header' });
-    try {
-      const decoded = jwt.decode(token, { complete: false });
-      console.info('[auth][debug] decoded keys:', Object.keys(decoded || {}));
-      return res.json({ decoded });
-    } catch (err) {
-      console.error('[auth][debug] decode error', err?.message);
-      return res.status(400).json({ error: 'Failed to decode token' });
-    }
-  });
-}
 
 export default router;

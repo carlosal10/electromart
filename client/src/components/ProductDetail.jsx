@@ -3,9 +3,8 @@ import { useParams, Link } from 'react-router-dom';
 import { FiTruck, FiShoppingCart, FiHeart, FiX } from 'react-icons/fi';
 import { toast } from 'react-toastify';
 import { useCart } from '../context/CartContext';
-import { apiUrl } from '../utils/api';
+import { api, apiUrl, extractProducts } from '../utils/api';
 import './ProductDetail.css';
-import { api } from '../utils/api';
 
 const fallbackImage = '/images/fallback.jpg';
 
@@ -20,7 +19,7 @@ const ProductDetail = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const { addToCart } = useCart(); // âœ… access global cart context
+  const { addToCart } = useCart();
 
   useEffect(() => {
     const fetchProduct = async () => {
@@ -41,8 +40,9 @@ const ProductDetail = () => {
     const fetchSuggestions = async () => {
       try {
         const res = await fetch(apiUrl('/api/products?limit=6'));
+        if (!res.ok) throw new Error('Failed to load suggestions');
         const data = await res.json();
-        setSuggestions(data);
+        setSuggestions(extractProducts(data));
       } catch {
         setSuggestions([]);
       }
@@ -192,7 +192,7 @@ const ProductDetail = () => {
         <h3>Other Products You May Like</h3>
         <div className="suggestion-grid">
           {suggestions.map((s) => (
-            <Link to={`/products/${s._id}`} key={s._id} className="suggestion-card">
+            <Link to={`/product/${s._id}`} key={s._id} className="suggestion-card">
               <img
                 src={s.photoUrls?.[0] || fallbackImage}
                 alt={s.name}

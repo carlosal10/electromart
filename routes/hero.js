@@ -1,17 +1,9 @@
-import { validate, bannerCreateRules } from '../middleware/validators.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
 import express from 'express';
 import Hero from '../models/Banner.js';
-import { v2 as cloudinary } from 'cloudinary';
+import { validate, bannerCreateRules } from '../middleware/validators.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 
 const router = express.Router();
-
-// Cloudinary Configuration
-cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
-});
 
 // ✅ Create a new banner (supports different types)
 router.post('/', requireAuth, requireRole('admin'), validate(bannerCreateRules), async (req, res) => {

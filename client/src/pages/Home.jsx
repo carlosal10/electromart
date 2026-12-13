@@ -7,7 +7,7 @@ import { useCart } from '../context/CartContext';
 
 import Hero from '../components/Hero';
 import PopularProducts from '../components/PopularProducts';
-import { apiUrl } from '../utils/api';
+import { apiUrl, extractProducts } from '../utils/api';
 import './App.css';
 
 // Helpers
@@ -84,7 +84,7 @@ const Home = () => {
         if (!res.ok) throw new Error(`Products ${res.status}`);
         return res.json();
       })
-      .then(data => setProducts(Array.isArray(data) ? data : []))
+      .then(data => setProducts(extractProducts(data)))
       .catch(err => {
         if (err.name !== 'AbortError') {
           console.error(err);

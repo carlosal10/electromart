@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { toast } from 'react-toastify';
-import { apiUrl } from '../../utils/api';
+import { api } from '../../utils/api';
 import './FormStyles.css';
 
 const AddCategoryForm = () => {
@@ -12,9 +12,8 @@ const AddCategoryForm = () => {
   useEffect(() => {
     async function fetchCategories() {
       try {
-        const res = await fetch(apiUrl('/api/categories'));
-        const data = await res.json();
-        setCategories(data);
+        const { data } = await api.get('/api/categories');
+        setCategories(Array.isArray(data) ? data : []);
       } catch (err) {
         toast.error('Failed to load categories');
       }
@@ -25,15 +24,7 @@ const AddCategoryForm = () => {
   const handleAddMainCategory = async () => {
     if (!newMainCategory.trim()) return;
     try {
-      const res = await fetch(apiUrl('/api/categories'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newMainCategory }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-
+      const { data } = await api.post('/api/categories', { name: newMainCategory.trim() });
       setCategories(prev => [...prev, data.category]);
       toast.success('Main category added!');
       setNewMainCategory('');
@@ -45,15 +36,13 @@ const AddCategoryForm = () => {
   const handleAddSubcategory = async () => {
     if (!mainCategory || !newSubcategory.trim()) return;
     try {
-      const res = await fetch(apiUrl(`/api/categories/${mainCategory}/add-sub`), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newSubcategory }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-
+      const { data } = await api.put(
+        `/api/categories/${encodeURIComponent(mainCategory)}/add-sub`,
+        { name: newSubcategory.trim() }
+      );
+      if (data?.category) {
+        setCategories(prev => prev.map(cat => (cat._id === data.category._id ? data.category : cat)));
+      }
       toast.success('Subcategory added!');
       setNewSubcategory('');
     } catch (err) {

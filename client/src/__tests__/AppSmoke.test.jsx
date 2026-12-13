@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 import App from "../App";
@@ -11,10 +11,27 @@ const mockResponse = (data) =>
     headers: {
       get: () => "application/json",
     },
+    text: () => Promise.resolve(JSON.stringify(data)),
     json: () => Promise.resolve(data),
   });
 
-describe("App smoke test", () => {
+const samplePopularProduct = {
+  _id: "507f1f77bcf86cd799439011",
+  name: "Pioneer Car Stereo",
+  price: 14500,
+  inStock: true,
+  photoUrls: ["https://example.com/pioneer.jpg"],
+};
+
+const sampleCategoryProduct = {
+  _id: "507f1f77bcf86cd799439012",
+  name: "Vision 32 Inch TV",
+  price: 18500,
+  inStock: true,
+  photoUrls: ["https://example.com/vision.jpg"],
+};
+
+describe("App storefront tests", () => {
   const originalFetch = global.fetch;
 
   beforeEach(() => {
@@ -22,8 +39,15 @@ describe("App smoke test", () => {
       const url = String(input?.url || input || "");
 
       if (url.includes("/api/hero")) return mockResponse([]);
-      if (url.includes("/api/categories")) return mockResponse([]);
-      if (url.includes("/api/products")) return mockResponse([]);
+      if (url.includes("/api/categories")) {
+        return mockResponse([{ _id: "cat1", name: "TVs", subcategories: [] }]);
+      }
+      if (url.includes("/api/products") && url.includes("popular=true")) {
+        return mockResponse({ products: [samplePopularProduct], page: 1, totalPages: 1 });
+      }
+      if (url.includes("/api/products") && url.includes("category=TVs")) {
+        return mockResponse({ products: [sampleCategoryProduct], page: 1, totalPages: 1 });
+      }
       return mockResponse({});
     });
   });
@@ -40,7 +64,7 @@ describe("App smoke test", () => {
     }
   });
 
-  it("renders the storefront shell", async () => {
+  it("renders the storefront shell, popular products, and category products from paginated API responses", async () => {
     render(
       <MemoryRouter>
         <App />
@@ -48,5 +72,11 @@ describe("App smoke test", () => {
     );
 
     expect(await screen.findByText(/^Electromart$/i, { selector: ".logo" })).toBeInTheDocument();
+    expect(await screen.findByText("Pioneer Car Stereo")).toBeInTheDocument();
+
+    const categoryButton = await screen.findByRole("button", { name: "TVs" });
+    fireEvent.click(categoryButton);
+
+    expect(await screen.findByText("Vision 32 Inch TV")).toBeInTheDocument();
   });
 });

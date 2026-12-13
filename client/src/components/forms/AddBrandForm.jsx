@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
-import { apiUrl } from '../../utils/api';
+import { api } from '../../utils/api';
 import './FormStyles.css';
 
 const AddBrandForm = () => {
@@ -13,9 +13,8 @@ const AddBrandForm = () => {
   useEffect(() => {
     async function fetchCategories() {
       try {
-        const res = await fetch(apiUrl('/api/categories'));
-        const data = await res.json();
-        setCategories(data);
+        const { data } = await api.get('/api/categories');
+        setCategories(Array.isArray(data) ? data : []);
       } catch {
         toast.error('Failed to load categories');
       }
@@ -34,26 +33,17 @@ const AddBrandForm = () => {
       return toast.error('Please fill all fields');
     }
 
-    const selectedCategory = categories.find(cat => cat.name === mainCategory);
-    if (!selectedCategory) return toast.error('Selected category not found');
-
-    const categoryId = selectedCategory._id;
-
     setLoading(true);
     try {
-      const res = await fetch(apiUrl(`/api/categories/${categoryId}/subcategory/${subcategory}/brand`), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ brand: brandName }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not add brand');
+      await api.post(
+        `/api/categories/${encodeURIComponent(mainCategory)}/${encodeURIComponent(subcategory)}/brand`,
+        { brand: brandName.trim() }
+      );
 
       toast.success('Brand added successfully');
       setBrandName('');
     } catch (err) {
-      toast.error(err.message);
+      toast.error(err.message || 'Could not add brand');
     } finally {
       setLoading(false);
     }

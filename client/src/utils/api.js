@@ -29,6 +29,12 @@ export const apiUrl = (path) => {
   return `${API_BASE_URL}${path}`;
 };
 
+export const extractProducts = (payload) => {
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.products)) return payload.products;
+  return [];
+};
+
 const getAuthHeader = (explicitToken) => {
   let token = explicitToken;
   if (!token) {

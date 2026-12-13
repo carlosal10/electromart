@@ -54,5 +54,10 @@ export const brandAddRules = [
 export const bannerCreateRules = [
   body("title").isString().trim().notEmpty(),
   body("imageUrl").isString().trim().notEmpty(),
-  body("type").optional().isString().trim().isIn(["hero","seasonal"]).withMessage("type must be 'hero' or 'seasonal'"),
+  body("type")
+    .optional()
+    .isString()
+    .trim()
+    .isIn(["hero", "seasonal", "promotional", "best-selling"])
+    .withMessage("type must be 'hero', 'seasonal', 'promotional', or 'best-selling'"),
 ];

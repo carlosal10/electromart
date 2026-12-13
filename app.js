@@ -3,7 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import cors from 'cors';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 
 import mpesaRoutes from './routes/mpesa.js';
 import categoryRoutes from './routes/Category.js';

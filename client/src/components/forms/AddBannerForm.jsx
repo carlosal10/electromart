@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { toast } from 'react-toastify';
-import { apiUrl } from '../../utils/api';
+import { api } from '../../utils/api';
 import './FormStyles.css';
 
 const AddBannerForm = () => {
@@ -56,14 +56,7 @@ const AddBannerForm = () => {
     }
 
     try {
-      const res = await fetch(apiUrl('/api/hero'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
-      });
-
-      const result = await res.json();
-      if (!res.ok) throw new Error(result.error || 'Something went wrong');
+      await api.post('/api/hero', form);
 
       toast.success('Banner added!');
       setForm({
@@ -123,8 +116,8 @@ const AddBannerForm = () => {
       <select name="type" value={form.type} onChange={handleChange}>
         <option value="hero">Hero</option>
         <option value="seasonal">Seasonal</option>
-        <option value="promo">Promo</option>
-        <option value="bestSelling">Best Selling</option>
+        <option value="promotional">Promotional</option>
+        <option value="best-selling">Best Selling</option>
       </select>
 
       <button type="submit" className="btn-red" disabled={uploading}>

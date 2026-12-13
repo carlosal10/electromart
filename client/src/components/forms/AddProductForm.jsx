@@ -91,8 +91,10 @@ const ProductForm = ({ onSubmit }) => {
 
     const payload = {
       ...form,
-      colors: form.colors.split(',').map(c => c.trim()),
-      sizes: form.sizes.split(',').map(s => s.trim()),
+      colors: form.colors.split(',').map(c => c.trim()).filter(Boolean),
+      sizes: form.sizes.split(',').map(s => s.trim()).filter(Boolean),
+      seasonalOffer: form.highlightTag === 'seasonal-offer',
+      bestChoice: form.highlightTag === 'best-choice',
       mainCategory,
       subcategory,
       brand,

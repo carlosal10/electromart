@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { FiShoppingCart, FiTruck, FiStar } from 'react-icons/fi';
 import { toast } from 'react-toastify';
 import { useCart } from '../context/CartContext';
-import { apiUrl } from '../utils/api';
+import { apiUrl, extractProducts } from '../utils/api';
 import './PopularProducts.css';
 
 const PopularProducts = ({ limit = 8 }) => {
@@ -15,8 +15,11 @@ const PopularProducts = ({ limit = 8 }) => {
 
   useEffect(() => {
     fetch(apiUrl(`/api/products?popular=true&limit=${limit}`))
-      .then(res => res.json())
-      .then(setProducts)
+      .then(res => {
+        if (!res.ok) throw new Error(`Popular products ${res.status}`);
+        return res.json();
+      })
+      .then(data => setProducts(extractProducts(data)))
       .catch(console.error)
       .finally(() => setLoading(false));
   }, [limit]);

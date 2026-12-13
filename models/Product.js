@@ -1,25 +1,32 @@
-import mongoose from "mongoose";
+import mongoose from 'mongoose';
 
-const productSchema = new mongoose.Schema({
-  name: { type: String, required: true },
-  price: { type: Number, required: true },
-  stock: { type: Number, default: 0 },
-  inStock: { type: Boolean, default: true },
+const productSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    price: { type: Number, required: true },
+    stock: { type: Number, default: 0 },
+    inStock: { type: Boolean, default: true },
 
-  mainCategory: { type: String, required: true },
-  subcategory: { type: String, required: true },
-  brand: { type: String, required: true },
+    mainCategory: { type: String, required: true, index: true },
+    subcategory: { type: String, required: true, index: true },
+    brand: { type: String, required: true, index: true },
 
-  colors: [String],         // e.g., ["Red", "Black"]
-  sizes: [String],          // e.g., ["S", "M", "L"]
+    colors: [String], // e.g., ["Red", "Black"]
+    sizes: [String], // e.g., ["S", "M", "L"]
 
-  features: { type: String },
-  description: { type: String },
+    features: { type: String },
+    description: { type: String },
 
-  isPopular: { type: Boolean, default: false },
-  isSeasonal: { type: Boolean, default: false }, // ✅ NEW FIELD for Seasonal / Best Choice
+    isPopular: { type: Boolean, default: false, index: true },
+    isSeasonal: { type: Boolean, default: false },
+    seasonalOffer: { type: Boolean, default: false, index: true },
+    bestChoice: { type: Boolean, default: false, index: true },
 
-  photoUrls: [String],      // Cloudinary image URLs
-}, { timestamps: true });
+    photoUrls: [String], // Cloudinary image URLs
+  },
+  { timestamps: true }
+);
 
-export default mongoose.model("Product", productSchema);
+productSchema.index({ createdAt: -1 });
+
+export default mongoose.model('Product', productSchema);

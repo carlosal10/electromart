@@ -12,7 +12,7 @@ import AddCategoryForm from '../components/forms/AddCategoryForm';
 import AddBannerForm from '../components/forms/AddBannerForm';
 import AddBrandForm from '../components/forms/AddBrandForm';
 import { toast } from 'react-toastify';
-import { apiUrl } from '../utils/api';
+import { api } from '../utils/api';
 
 import './AdminEntryPage.css';
 
@@ -20,28 +20,12 @@ const AdminEntryPage = () => {
   const [activeForm, setActiveForm] = useState('product');
 
   const handleProductSubmit = async (payload) => {
-    console.log('🚀 Submitting Product:', payload);
-
     try {
-      const res = await fetch(apiUrl('/api/products'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) {
-        const errorText = await res.text();
-        throw new Error(`Server responded with ${res.status}: ${errorText}`);
-      }
-
-      const data = await res.json();
-      console.log('✅ Product added:', data);
-      toast.success('✅ Product added successfully!');
+      await api.post('/api/products', payload);
+      toast.success('Product added successfully!');
     } catch (err) {
-      console.error('❌ Failed to submit product:', err);
-      toast.error(`❌ ${err.message || 'Failed to add product'}`);
+      console.error('Failed to submit product:', err);
+      toast.error(err.message || 'Failed to add product');
     }
   };
 
