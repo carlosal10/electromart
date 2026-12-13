@@ -15,6 +15,7 @@ import showcaseRoutes from './routes/showcase.js';
 import wishlistRoutes from './routes/wishlist.js';
 import reviewRoutes from './routes/reviews.js';
 import profileRoutes from './routes/profile.js';
+import adminRoutes from './routes/admin.js';
 
 import { env } from './config/env.js';
 import { logger } from './utils/logger.js';
@@ -79,6 +80,7 @@ export const createApp = () => {
   app.use('/api/profile', profileRoutes);
   app.use('/api/wishlist', wishlistRoutes);
   app.use('/api/reviews', reviewRoutes);
+  app.use('/api/admin', adminRoutes);
 
   app.get('/test', (_req, res) => { res.send('Server is working'); });
 

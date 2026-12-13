@@ -120,6 +120,18 @@ export const api = {
     });
     return parseStrictJson(res, { expectJson });
   },
+  async patch(path, body, options = {}) {
+    const { authToken, headers, expectJson = true, ...rest } = options;
+    const res = await fetch(apiUrl(path), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...mergeHeaders(authToken, headers) },
+      credentials: 'include',
+      cache: 'no-store',
+      body: JSON.stringify(body ?? {}),
+      ...rest,
+    });
+    return parseStrictJson(res, { expectJson });
+  },
   async del(path, options = {}) {
     const { authToken, headers, expectJson = true, ...rest } = options;
     const res = await fetch(apiUrl(path), {

@@ -1,26 +1,47 @@
 import mongoose from 'mongoose';
 
-const orderSchema = new mongoose.Schema({
-  orderId: { type: String, required: true, unique: true },
-  user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  items: [
-    {
-      _id: false,
-      productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },
-      name: String,
-      price: Number,
-      quantity: Number,
-      photoUrl: String,
-    },
-  ],
-  totalItems: Number,
-  totalCost: Number,
-  customerEmail: String,
-  customerPhone: String,
-  deliveryAddress: String,
-  paymentMethod: String, // mpesa | cod
-  paymentStatus: { type: String, default: 'pending' },
-  date: { type: Date, default: Date.now },
-});
+export const ORDER_STATUSES = [
+  'pending',
+  'payment_requested',
+  'paid',
+  'failed',
+  'cancelled',
+  'fulfilled',
+];
+
+export const PAYMENT_STATUSES = ['pending', 'payment_requested', 'paid', 'failed', 'cod', 'refunded'];
+
+const orderSchema = new mongoose.Schema(
+  {
+    orderId: { type: String, required: true, unique: true },
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    items: [
+      {
+        _id: false,
+        productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },
+        name: String,
+        price: Number,
+        quantity: Number,
+        photoUrl: String,
+      },
+    ],
+    totalItems: Number,
+    totalCost: Number,
+    customerEmail: String,
+    customerPhone: String,
+    deliveryAddress: String,
+    paymentMethod: String, // mpesa | cod
+    paymentStatus: { type: String, enum: PAYMENT_STATUSES, default: 'pending', index: true },
+    orderStatus: { type: String, enum: ORDER_STATUSES, default: 'pending', index: true },
+    mpesaCheckoutRequestId: { type: String, index: true, sparse: true },
+    mpesaReceiptNumber: { type: String, index: true, sparse: true },
+    mpesaResultDesc: { type: String },
+    paidAt: { type: Date },
+    date: { type: Date, default: Date.now },
+  },
+  { timestamps: true }
+);
+
+orderSchema.index({ date: -1 });
 
 export default mongoose.model('Order', orderSchema);
