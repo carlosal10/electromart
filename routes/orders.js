@@ -1,56 +1,115 @@
 import express from 'express';
+import crypto from 'crypto';
+import mongoose from 'mongoose';
+
 import Order from '../models/Order.js';
+import Product from '../models/Product.js';
 import { requireAuth } from '../middleware/auth.js';
+import { logger } from '../utils/logger.js';
 
 const router = express.Router();
 
-// POST /api/orders - Place new order
+const ALLOWED_PAYMENT_METHODS = ['mpesa', 'cod'];
+
+const generateOrderId = () => `ORD-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+// POST /api/orders - Place new order with server-authoritative pricing & stock checks
 router.post('/', requireAuth, async (req, res) => {
   const {
     orderId,
     items,
-    totalItems,
-    totalCost,
     customerEmail,
     customerPhone,
     deliveryAddress,
     paymentMethod,
-  } = req.body;
+  } = req.body || {};
 
-  // Basic validation
+  const normalizedMethod = String(paymentMethod || '').trim().toLowerCase();
   if (
-    !orderId ||
-    !items?.length ||
-    !totalItems ||
-    !totalCost ||
+    !Array.isArray(items) ||
+    items.length === 0 ||
     !customerEmail?.trim() ||
     !customerPhone?.trim() ||
     !deliveryAddress?.trim() ||
-    !paymentMethod?.trim()
+    !ALLOWED_PAYMENT_METHODS.includes(normalizedMethod)
   ) {
-    return res.status(400).json({ error: 'All fields are required.' });
+    return res.status(400).json({
+      error: 'Valid items, contact details, delivery address, and payment method (mpesa or cod) are required.',
+    });
+  }
+
+  // Normalize and aggregate requested product quantities by productId
+  const quantityByProductId = new Map();
+  for (const item of items) {
+    const rawId = item?.productId || item?._id;
+    const qty = Number(item?.quantity);
+    if (!rawId || !mongoose.isValidObjectId(rawId) || !Number.isInteger(qty) || qty < 1) {
+      return res.status(400).json({ error: 'Each item must have a valid productId and positive integer quantity.' });
+    }
+    const idStr = String(rawId);
+    quantityByProductId.set(idStr, (quantityByProductId.get(idStr) || 0) + qty);
   }
 
   try {
+    const requestedIds = Array.from(quantityByProductId.keys());
+    const dbProducts = await Product.find({ _id: { $in: requestedIds } });
+    const productsById = new Map(dbProducts.map((p) => [p._id.toString(), p]));
+
+    const verifiedItems = [];
+    let totalItems = 0;
+    let totalCost = 0;
+
+    for (const [productId, quantity] of quantityByProductId.entries()) {
+      const product = productsById.get(productId);
+      if (!product) {
+        return res.status(404).json({ error: `Product not found: ${productId}` });
+      }
+      if (!product.inStock || (typeof product.stock === 'number' && product.stock < quantity)) {
+        return res.status(400).json({
+          error: `Insufficient stock for ${product.name}`,
+        });
+      }
+
+      const unitPrice = Number(product.price);
+      if (Number.isNaN(unitPrice) || unitPrice < 0) {
+        return res.status(400).json({ error: `Invalid catalog price for ${product.name}` });
+      }
+
+      verifiedItems.push({
+        productId: product._id,
+        name: product.name,
+        price: unitPrice,
+        quantity,
+        photoUrl: product.photoUrls?.[0] || '',
+      });
+
+      totalItems += quantity;
+      totalCost += unitPrice * quantity;
+    }
+
+    const resolvedOrderId =
+      typeof orderId === 'string' && orderId.trim() ? orderId.trim() : generateOrderId();
+
     const newOrder = new Order({
-      orderId,
+      orderId: resolvedOrderId,
       user: req.user.id,
-      items,
+      items: verifiedItems,
       totalItems,
       totalCost,
-      customerEmail,
-      customerPhone,
-      deliveryAddress,
-      paymentMethod,
-      paymentStatus: paymentMethod === 'cod' ? 'cod' : 'pending',
+      customerEmail: customerEmail.trim(),
+      customerPhone: customerPhone.trim(),
+      deliveryAddress: deliveryAddress.trim(),
+      paymentMethod: normalizedMethod,
+      paymentStatus: normalizedMethod === 'cod' ? 'cod' : 'pending',
+      orderStatus: 'pending',
       date: new Date(),
     });
 
     await newOrder.save();
-    res.status(201).json({ message: 'Order saved successfully', order: newOrder });
+    return res.status(201).json({ message: 'Order saved successfully', order: newOrder });
   } catch (err) {
-    console.error('Order creation error:', err);
-    res.status(500).json({ error: 'Failed to save order' });
+    logger.error({ err }, 'Order creation error');
+    return res.status(500).json({ error: 'Failed to save order' });
   }
 });
 
@@ -58,18 +117,18 @@ router.post('/', requireAuth, async (req, res) => {
 router.get('/', requireAuth, async (req, res) => {
   try {
     const orders = await Order.find({ user: req.user.id }).sort({ date: -1 });
-    res.json(orders);
+    return res.json(orders);
   } catch (err) {
-    res.status(500).json({ error: 'Could not fetch orders' });
+    return res.status(500).json({ error: 'Could not fetch orders' });
   }
 });
 
 router.get('/my-orders', requireAuth, async (req, res) => {
   try {
     const orders = await Order.find({ user: req.user.id }).sort({ date: -1 });
-    res.json(orders);
+    return res.json(orders);
   } catch (err) {
-    res.status(500).json({ error: 'Could not fetch orders' });
+    return res.status(500).json({ error: 'Could not fetch orders' });
   }
 });
 

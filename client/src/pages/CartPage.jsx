@@ -1,9 +1,8 @@
 import React, { useContext, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CartContext } from '../context/CartContext';
-import { toast, ToastContainer } from 'react-toastify';
-import { apiUrl } from '../utils/api';
-import 'react-toastify/dist/ReactToastify.css';
+import { toast } from 'react-toastify';
+import { api } from '../utils/api';
 import './styles.css';
 
 const useCart = () => useContext(CartContext);
@@ -22,7 +21,7 @@ const CartPage = () => {
   const navigate = useNavigate();
   const [showCheckout, setShowCheckout] = useState(false);
   const [paymentComplete, setPaymentComplete] = useState(false);
-  const [confirmedOrderId, setConfirmedOrderId] = useState('');
+  const [confirmedOrder, setConfirmedOrder] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [form, setForm] = useState({
     email: '',
@@ -49,6 +48,10 @@ const CartPage = () => {
       return navigate('/login');
     }
 
+    if (!form.email.trim() || !form.phone.trim() || !form.address.trim()) {
+      return toast.error('Please fill in email, phone number, and delivery address.');
+    }
+
     if (form.paymentMethod === 'mpesa' && !form.mpesaPhone.trim()) {
       return toast.error('Enter a valid phone number for M-Pesa payment.');
     }
@@ -56,65 +59,47 @@ const CartPage = () => {
     const generatedOrderId =
       orderId || `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
-    const orderData = {
+    const orderPayload = {
       orderId: generatedOrderId,
-      items: cart,
-      totalItems,
-      totalCost,
-      customerEmail: form.email,
-      customerPhone: form.phone,
-      deliveryAddress: form.address,
+      items: cart.map((item) => ({
+        productId: item._id,
+        quantity: item.quantity,
+      })),
+      customerEmail: form.email.trim(),
+      customerPhone: form.phone.trim(),
+      deliveryAddress: form.address.trim(),
       paymentMethod: form.paymentMethod,
     };
 
     try {
       setIsLoading(true);
 
-      // Optional: Trigger M-Pesa STK Push first if needed
-      if (form.paymentMethod === 'mpesa') {
-        const mpesaRes = await fetch(
-          apiUrl('/api/payments/stkpush'),
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              phone: form.mpesaPhone,
-              amount: totalCost,
-              orderId: generatedOrderId,
-            }),
-          }
-        );
+      // 1. Create pending order on the backend (server calculates authoritative total)
+      const { data: orderRes } = await api.post('/api/orders', orderPayload);
+      const createdOrder = orderRes?.order || { orderId: generatedOrderId, totalCost };
 
-        const mpesaJson = await mpesaRes.json();
-        if (!mpesaRes.ok || mpesaJson.ResponseCode !== '0') {
-          throw new Error(mpesaJson.errorMessage || 'Failed to send M-Pesa prompt.');
+      // 2. If M-Pesa, trigger STK Push for the server-verified order
+      if (form.paymentMethod === 'mpesa') {
+        const { data: mpesaRes } = await api.post('/api/payments/stkpush', {
+          orderId: createdOrder.orderId,
+          phone: form.mpesaPhone.trim(),
+        });
+
+        if (!mpesaRes?.success) {
+          throw new Error(mpesaRes?.error || 'Failed to send M-Pesa payment prompt.');
         }
 
-        toast.info('📲 Check your phone to complete M-Pesa payment...');
+        toast.info('Check your phone to complete the M-Pesa payment prompt.');
       }
 
-      const res = await fetch(
-        apiUrl('/api/orders'),
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(orderData),
-        }
-      );
-
-      if (!res.ok) throw new Error('Failed to save order');
-      await res.json();
-
-      setConfirmedOrderId(generatedOrderId);
+      setConfirmedOrder(createdOrder);
       setPaymentComplete(true);
       clearCart();
-      toast.success('✅ Order placed successfully!');
+      toast.success(
+        form.paymentMethod === 'mpesa'
+          ? 'Order created! Complete payment on your phone.'
+          : 'Order placed successfully!'
+      );
     } catch (err) {
       console.error(err);
       toast.error(err.message || 'Failed to place order');
@@ -125,20 +110,24 @@ const CartPage = () => {
 
   return (
     <div className="cart-page">
-      <ToastContainer />
       <h2>Your Cart</h2>
 
       {paymentComplete ? (
         <>
-          <h3>✅ Order Confirmed</h3>
+          <h3>
+            {form.paymentMethod === 'cod'
+              ? 'Order Confirmed (Cash on Delivery)'
+              : 'Order Created — Awaiting M-Pesa Confirmation'}
+          </h3>
           <div className="order-summary">
-            <p><strong>Order ID:</strong> {confirmedOrderId}</p>
+            <p><strong>Order ID:</strong> {confirmedOrder?.orderId}</p>
+            <p><strong>Verified Total:</strong> Ksh {Number(confirmedOrder?.totalCost ?? totalCost).toLocaleString()}</p>
             <p><strong>Payment Method:</strong> {form.paymentMethod === 'cod' ? 'Cash on Delivery' : 'M-Pesa STK Push'}</p>
             <p><strong>Email:</strong> {form.email}</p>
             <p><strong>Phone:</strong> {form.phone}</p>
             <p><strong>Address:</strong> {form.address}</p>
             <p><strong>Expected Delivery:</strong> <span className="delivery-estimate">Within 2–3 working days</span></p>
-            <button onClick={() => navigate('/shop')}>🛒 Back to Shop</button>
+            <button onClick={() => navigate('/')}>Back to Shop</button>
           </div>
         </>
       ) : cart.length === 0 ? (
