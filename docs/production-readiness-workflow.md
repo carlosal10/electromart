@@ -128,10 +128,18 @@ Exit criteria:
 - Customers can complete purchase, track order state, and contact support.
 - Admins can manage daily operations without database access.
 
-## Current Known Risks
+## Current Progress & Remaining Risks
 
-- The client dependency tree still reports vulnerabilities, including critical findings from `npm audit --prefix client`.
-- Lint currently passes with warnings in `app.js` and `client/src/components/ReviewSection.jsx`.
-- Backend test coverage is only a health check.
-- Frontend test coverage is only a storefront smoke test.
-- Payment flow and admin authorization require functional fixes before commercial launch.
+Completed in baseline hardening slices:
+
+- Phase 0: Stray artifacts removed, lockfiles synced for `npm ci`, `.env.example` consolidated, `npm run verify` passes with 0 lint warnings.
+- Phase 1: User `role` schema, JWT role claims, `/api/auth/me` admin route fix, authenticated admin forms, `scripts/promote-admin.js`, and data-backed `/api/admin` + dashboard views (`Overview`, `Orders`, `Products`, `Users`).
+- Phase 2: Product schema (`seasonalOffer`, `bestChoice`, indexes), safe search regex & partial `PUT` updates, and normalized `{ products }` storefront parsing.
+- Phase 3: Server-authoritative order pricing & stock checks, consolidated `MPESA_*` config, authenticated STK Push charging `order.totalCost`, and idempotent Daraja callbacks with stock decrement.
+- Phase 4/5 (core server): Global API rate limits, `100kb` JSON body limits, redacted audit logging, `x-request-id` correlation, centralized JSON error handling, and `/health` + `/ready` probes.
+
+Remaining items before full commercial launch:
+
+- Client dependency tree still uses legacy `react-scripts@5` (Create React App); migrating the client bundler to Vite will resolve the remaining high/critical transitive audit advisories.
+- Cloudinary uploads currently use an unsigned frontend preset; move to signed server-issued upload signatures with file-type/size enforcement.
+- Add uptime/error alerting, staging environment promotion, and legal/policy pages (privacy, terms, returns).

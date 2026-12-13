@@ -1,8 +1,10 @@
 import express from 'express';
+import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import cors from 'cors';
 import helmet from 'helmet';
+import mongoose from 'mongoose';
 import { rateLimit } from 'express-rate-limit';
 
 import mpesaRoutes from './routes/mpesa.js';
@@ -45,31 +47,105 @@ const allowedOrigins = parseAllowedOrigins();
 export const createApp = () => {
   const app = express();
 
-  // Apply common security headers (X-DNS-Prefetch-Control, Strict-Transport-Security, etc.)
+  // Respect X-Forwarded-For behind reverse proxies (e.g. Render) so rate limiting uses client IP
+  app.set('trust proxy', 1);
+
+  // Apply common security headers
   app.use(helmet());
 
-  // Rate limit authentication endpoints to mitigate brute force attacks
+  // Attach a correlation request ID and emit safe structured request logs
+  app.use((req, res, next) => {
+    const incomingId = req.headers['x-request-id'];
+    const requestId =
+      typeof incomingId === 'string' && /^[a-zA-Z0-9._-]{1,64}$/.test(incomingId.trim())
+        ? incomingId.trim()
+        : crypto.randomUUID();
+    req.requestId = requestId;
+    res.setHeader('x-request-id', requestId);
+
+    const start = Date.now();
+    res.on('finish', () => {
+      if (env.NODE_ENV !== 'test') {
+        logger.info(
+          {
+            requestId,
+            method: req.method,
+            path: req.path,
+            statusCode: res.statusCode,
+            durationMs: Date.now() - start,
+          },
+          'HTTP request'
+        );
+      }
+    });
+    next();
+  });
+
+  // Global API rate limit + stricter auth endpoint rate limit
+  const apiLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
     max: 20, // limit each IP to 20 requests per window
     standardHeaders: true,
     legacyHeaders: false,
   });
+
+  app.use('/api', apiLimiter);
   app.use('/api/auth', authLimiter);
 
-  app.use(cors({
-    origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        logger.warn({ origin }, 'CORS blocked');
-        callback(new Error('CORS not allowed for this origin'));
-      }
-    },
-    credentials: true
-  }));
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (!origin || allowedOrigins.includes(origin)) {
+          callback(null, true);
+        } else {
+          logger.warn({ origin }, 'CORS blocked');
+          const err = new Error('CORS not allowed for this origin');
+          err.status = 403;
+          callback(err);
+        }
+      },
+      credentials: true,
+    })
+  );
 
-  app.use(express.json());
+  // Enforce strict body size limits to guard against oversized payloads
+  app.use(express.json({ limit: '100kb' }));
+  app.use(express.urlencoded({ extended: false, limit: '100kb' }));
+
+  // Liveness and readiness probes
+  app.get('/health', (_req, res) => {
+    res.status(200).json({
+      status: 'ok',
+      uptimeSeconds: Math.round(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.get('/ready', (_req, res) => {
+    const dbConnected = mongoose.connection.readyState === 1;
+    if (!dbConnected) {
+      return res.status(503).json({
+        status: 'not_ready',
+        db: 'disconnected',
+      });
+    }
+    return res.status(200).json({
+      status: 'ready',
+      db: 'connected',
+    });
+  });
+
+  app.get('/test', (_req, res) => {
+    res.send('Server is working');
+  });
+
   app.use('/api/products', productRoutes);
   app.use('/api/categories', categoryRoutes);
   app.use('/api/orders', ordersRoutes);
@@ -82,13 +158,18 @@ export const createApp = () => {
   app.use('/api/reviews', reviewRoutes);
   app.use('/api/admin', adminRoutes);
 
-  app.get('/test', (_req, res) => { res.send('Server is working'); });
+  // Return clean JSON 404 for unknown API paths
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API route not found' });
+  });
 
   // Serve frontend static assets when a build is present.
-  // This allows the same server to host the API and the built React app.
   // We prefer a top-level `build/` directory, fallback to `client/build/`.
-  const possibleBuildDirs = [path.join(process.cwd(), 'build'), path.join(process.cwd(), 'client', 'build')];
-  const staticDir = possibleBuildDirs.find(d => fs.existsSync(d));
+  const possibleBuildDirs = [
+    path.join(process.cwd(), 'build'),
+    path.join(process.cwd(), 'client', 'build'),
+  ];
+  const staticDir = possibleBuildDirs.find((d) => fs.existsSync(d));
   if (staticDir) {
     app.use(express.static(staticDir));
 
@@ -98,6 +179,25 @@ export const createApp = () => {
       res.sendFile(path.join(staticDir, 'index.html'));
     });
   }
+
+  // Centralized error handler (never leak internal stack traces)
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, _next) => {
+    if (err?.type === 'entity.too.large') {
+      return res.status(413).json({ error: 'Request payload too large', requestId: req.requestId });
+    }
+    if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+      return res.status(400).json({ error: 'Invalid JSON payload', requestId: req.requestId });
+    }
+    const status = err?.status || err?.statusCode || 500;
+    if (status >= 500) {
+      logger.error({ err, requestId: req.requestId }, 'Unhandled server error');
+    }
+    return res.status(status).json({
+      error: status >= 500 ? 'Internal server error' : err.message || 'Request failed',
+      requestId: req.requestId,
+    });
+  });
 
   return app;
 };
