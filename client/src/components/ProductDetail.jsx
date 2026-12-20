@@ -3,11 +3,19 @@ import { useParams, Link } from 'react-router-dom';
 import { FiTruck, FiShoppingCart, FiHeart, FiX } from 'react-icons/fi';
 import { toast } from 'react-toastify';
 import { useCart } from '../context/CartContext';
+import { useCompare } from '../context/CompareContext';
 import { api, apiUrl, extractProducts } from '../utils/api';
 import ReviewSection from './ReviewSection';
 import './ProductDetail.css';
 
 const fallbackImage = '/images/fallback.jpg';
+const SUPPORT_WHATSAPP_NUMBER = '254712345678';
+
+const formatCondition = (condition) => {
+  if (condition === 'refurbished') return 'Certified Refurbished';
+  if (condition === 'open-box') return 'Open Box';
+  return 'Brand New';
+};
 
 const ProductDetail = () => {
   const { id } = useParams();
@@ -21,6 +29,7 @@ const ProductDetail = () => {
   const [error, setError] = useState('');
 
   const { addToCart } = useCart();
+  const compareCtx = useCompare();
 
   useEffect(() => {
     const fetchProduct = async () => {
@@ -78,6 +87,18 @@ const ProductDetail = () => {
     toast.success(`${product.name} added to cart!`);
   };
 
+  const handleToggleCompare = () => {
+    if (!compareCtx || !product) return;
+    const { added, limitReached } = compareCtx.toggleCompare(product);
+    if (limitReached) {
+      toast.warn('You can compare up to 4 products at once.');
+    } else if (added) {
+      toast.success('Added to comparison list.');
+    } else {
+      toast.info('Removed from comparison list.');
+    }
+  };
+
   const handleImageClick = (url) => {
     setMainImage(url);
   };
@@ -85,9 +106,17 @@ const ProductDetail = () => {
   if (loading) return <p className="loading">Loading product...</p>;
   if (error) return <p className="error">{error}</p>;
 
+  const specEntries =
+    product?.specs && typeof product.specs === 'object' ? Object.entries(product.specs) : [];
+  const inCompare = compareCtx ? compareCtx.isInCompare(product._id) : false;
+  const pageUrl = typeof window !== 'undefined' ? window.location.href : '';
+  const whatsappText = encodeURIComponent(
+    `Hi Electromart, I have a question about ${product.name}${product.sku ? ` (SKU: ${product.sku})` : ''}${pageUrl ? ` — ${pageUrl}` : ''}`
+  );
+  const whatsappUrl = `https://wa.me/${SUPPORT_WHATSAPP_NUMBER}?text=${whatsappText}`;
+
   return (
     <div className="product-detail-container">
-      {/* ðŸ” Image Zoom Overlay */}
       {zoomed && (
         <div
           className="zoom-overlay"
@@ -153,6 +182,23 @@ const ProductDetail = () => {
 
         <div className="product-info">
           <h2>{product.name}</h2>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.6rem', fontSize: '0.82rem' }}>
+            <span style={{ padding: '0.2rem 0.55rem', borderRadius: '999px', background: '#e0f2fe', color: '#0369a1', fontWeight: 600 }}>
+              {formatCondition(product.condition)}
+            </span>
+            {Number(product.warrantyMonths ?? 12) > 0 && (
+              <span style={{ padding: '0.2rem 0.55rem', borderRadius: '999px', background: '#dcfce7', color: '#166534', fontWeight: 600 }}>
+                {product.warrantyMonths ?? 12}-Month Warranty
+              </span>
+            )}
+            {product.sku && (
+              <span style={{ padding: '0.2rem 0.55rem', borderRadius: '999px', background: '#f1f5f9', color: '#475569' }}>
+                SKU: {product.sku}
+              </span>
+            )}
+          </div>
+
           <p className="price">Ksh {product.price.toLocaleString()}</p>
           {product.originalPrice && product.discount && (
             <p className="discount">
@@ -165,15 +211,50 @@ const ProductDetail = () => {
 
           <p className="description">{product.description}</p>
 
+          {specEntries.length > 0 && (
+            <div className="specs" style={{ marginBottom: '1rem' }}>
+              <h4>Technical Specifications</h4>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
+                <tbody>
+                  {specEntries.map(([key, val]) => (
+                    <tr key={key} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                      <th style={{ textAlign: 'left', padding: '0.4rem 0.5rem', color: '#475569', width: '40%' }}>
+                        {key}
+                      </th>
+                      <td style={{ padding: '0.4rem 0.5rem' }}>{val}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
           {product.features && (
             <div className="specs">
-              <h4>Specifications</h4>
+              <h4>Key Highlights</h4>
               <ul>
                 {product.features.split('\n').map((f, i) => (
                   <li key={i}>{f}</li>
                 ))}
               </ul>
             </div>
+          )}
+
+          {Array.isArray(product.whatsInTheBox) && product.whatsInTheBox.length > 0 && (
+            <div className="specs">
+              <h4>What&apos;s in the Box</h4>
+              <ul>
+                {product.whatsInTheBox.map((item, i) => (
+                  <li key={i}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {Number(product.installationFee) > 0 && (
+            <p style={{ fontSize: '0.9rem', color: '#0f172a', background: '#f8fafc', padding: '0.5rem 0.75rem', borderRadius: '6px' }}>
+              Professional installation available (+ Ksh {Number(product.installationFee).toLocaleString()}).
+            </p>
           )}
 
           {product.colors?.length > 0 && (
@@ -214,9 +295,45 @@ const ProductDetail = () => {
             </div>
           )}
 
-          <button className="add-to-cart-btn" onClick={handleAddToCart}>
-            <FiShoppingCart size={18} /> Add to Cart
-          </button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem', marginTop: '0.75rem' }}>
+            <button type="button" className="add-to-cart-btn" onClick={handleAddToCart}>
+              <FiShoppingCart size={18} /> Add to Cart
+            </button>
+            {compareCtx && (
+              <button
+                type="button"
+                onClick={handleToggleCompare}
+                style={{
+                  padding: '0.65rem 1rem',
+                  borderRadius: '6px',
+                  border: '1px solid #cbd5e1',
+                  background: inCompare ? '#0f172a' : '#ffffff',
+                  color: inCompare ? '#ffffff' : '#0f172a',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                {inCompare ? 'In Compare List' : 'Compare'}
+              </button>
+            )}
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                padding: '0.65rem 1rem',
+                borderRadius: '6px',
+                background: '#16a34a',
+                color: '#ffffff',
+                textDecoration: 'none',
+                fontWeight: 600,
+              }}
+            >
+              Ask Specialist on WhatsApp
+            </a>
+          </div>
         </div>
       </div>
 

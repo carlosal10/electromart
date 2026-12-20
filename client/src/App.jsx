@@ -7,6 +7,7 @@ import 'react-toastify/dist/ReactToastify.css';
 
 import Home from './pages/Home';
 import Shop from './pages/Shop';
+import ComparePage from './pages/ComparePage';
 import InfoPage from './pages/InfoPage';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
@@ -21,6 +22,7 @@ import Wishlist from './pages/Wishlist';
 import Profile from './pages/Profile';
 
 import { CartProvider, useCart } from './context/CartContext';
+import { CompareProvider } from './context/CompareContext';
 
 import AdminDashboard from './admin/AdminDashboard';
 import AdminOverview from './admin/AdminOverview';
@@ -43,6 +45,7 @@ const AppRoutes = () => {
         {/* Public Routes */}
         <Route path="/" element={<Home />} />
         <Route path="/shop" element={<Shop />} />
+        <Route path="/compare" element={<ComparePage />} />
         <Route path="/products/popular" element={<Shop presetPopular />} />
         <Route path="/category/:category" element={<Shop />} />
         <Route path="/category/:category/:subcategory" element={<Shop />} />
@@ -89,7 +92,9 @@ const AppRoutes = () => {
 
 const App = () => (
   <CartProvider>
-    <AppRoutes />
+    <CompareProvider>
+      <AppRoutes />
+    </CompareProvider>
   </CartProvider>
 );
 

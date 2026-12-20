@@ -8,6 +8,19 @@ const router = express.Router();
 
 const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const ALLOWED_CONDITIONS = ['new', 'refurbished', 'open-box'];
+
+const sanitizeSpecs = (rawSpecs) => {
+  if (!rawSpecs || typeof rawSpecs !== 'object' || Array.isArray(rawSpecs)) return undefined;
+  const clean = {};
+  for (const [k, v] of Object.entries(rawSpecs)) {
+    const key = String(k || '').trim();
+    const val = String(v ?? '').trim();
+    if (key && val) clean[key] = val;
+  }
+  return clean;
+};
+
 // CREATE PRODUCT
 router.post('/', requireAuth, requireRole('admin'), validate(productCreateRules), async (req, res) => {
   try {
@@ -15,6 +28,7 @@ router.post('/', requireAuth, requireRole('admin'), validate(productCreateRules)
       name, price, stock, inStock, features, description,
       mainCategory, subcategory, brand, colors, sizes,
       photoUrls, isPopular, seasonalOffer, bestChoice,
+      sku, condition, warrantyMonths, installationFee, whatsInTheBox, specs,
     } = req.body;
 
     const numericPrice = Number(price);
@@ -29,6 +43,9 @@ router.post('/', requireAuth, requireRole('admin'), validate(productCreateRules)
     }
 
     const seasonalFlag = Boolean(seasonalOffer);
+    const parsedWarranty = warrantyMonths !== undefined ? Number(warrantyMonths) : 12;
+    const parsedInstall = installationFee !== undefined ? Number(installationFee) : 0;
+
     const product = new Product({
       name: String(name).trim(),
       price: numericPrice,
@@ -42,6 +59,14 @@ router.post('/', requireAuth, requireRole('admin'), validate(productCreateRules)
       colors: Array.isArray(colors) ? colors.map((c) => String(c).trim()).filter(Boolean) : [],
       sizes: Array.isArray(sizes) ? sizes.map((s) => String(s).trim()).filter(Boolean) : [],
       photoUrls: photoUrls.map((url) => String(url).trim()).filter(Boolean),
+      sku: sku ? String(sku).trim() : undefined,
+      condition: ALLOWED_CONDITIONS.includes(condition) ? condition : 'new',
+      warrantyMonths: !Number.isNaN(parsedWarranty) && parsedWarranty >= 0 ? parsedWarranty : 12,
+      installationFee: !Number.isNaN(parsedInstall) && parsedInstall >= 0 ? parsedInstall : 0,
+      whatsInTheBox: Array.isArray(whatsInTheBox)
+        ? whatsInTheBox.map((w) => String(w).trim()).filter(Boolean)
+        : [],
+      specs: sanitizeSpecs(specs) || {},
       isPopular: Boolean(isPopular),
       isSeasonal: seasonalFlag,
       seasonalOffer: seasonalFlag,
@@ -185,6 +210,7 @@ router.put('/:id', requireAuth, requireRole('admin'), validate(productUpdateRule
       name, price, stock, inStock, features, description,
       mainCategory, subcategory, brand, colors, sizes,
       photoUrls, isPopular, seasonalOffer, bestChoice,
+      sku, condition, warrantyMonths, installationFee, whatsInTheBox, specs,
     } = req.body;
 
     const updates = {};
@@ -200,6 +226,19 @@ router.put('/:id', requireAuth, requireRole('admin'), validate(productUpdateRule
     if (Array.isArray(colors)) updates.colors = colors.map((c) => String(c).trim()).filter(Boolean);
     if (Array.isArray(sizes)) updates.sizes = sizes.map((s) => String(s).trim()).filter(Boolean);
     if (Array.isArray(photoUrls)) updates.photoUrls = photoUrls.map((url) => String(url).trim()).filter(Boolean);
+    if (sku !== undefined) updates.sku = String(sku).trim();
+    if (condition !== undefined && ALLOWED_CONDITIONS.includes(condition)) updates.condition = condition;
+    if (warrantyMonths !== undefined && !Number.isNaN(Number(warrantyMonths)) && Number(warrantyMonths) >= 0) {
+      updates.warrantyMonths = Number(warrantyMonths);
+    }
+    if (installationFee !== undefined && !Number.isNaN(Number(installationFee)) && Number(installationFee) >= 0) {
+      updates.installationFee = Number(installationFee);
+    }
+    if (Array.isArray(whatsInTheBox)) {
+      updates.whatsInTheBox = whatsInTheBox.map((w) => String(w).trim()).filter(Boolean);
+    }
+    const cleanSpecs = sanitizeSpecs(specs);
+    if (cleanSpecs !== undefined) updates.specs = cleanSpecs;
     if (isPopular !== undefined) updates.isPopular = Boolean(isPopular);
     if (seasonalOffer !== undefined) {
       updates.seasonalOffer = Boolean(seasonalOffer);

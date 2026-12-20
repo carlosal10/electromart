@@ -17,6 +17,12 @@ const ProductForm = ({ onSubmit }) => {
     photoUrls: [],
     isPopular: false,
     highlightTag: '',
+    sku: '',
+    condition: 'new',
+    warrantyMonths: '12',
+    installationFee: '0',
+    whatsInTheBox: '',
+    specsText: '',
   });
 
   const [categories, setCategories] = useState([]);
@@ -71,6 +77,19 @@ const ProductForm = ({ onSubmit }) => {
     setPreviews(nextPreviews);
   };
 
+  const parseSpecsText = (text) => {
+    const result = {};
+    for (const line of String(text || '').split('\n')) {
+      const idx = line.indexOf(':');
+      if (idx > 0) {
+        const key = line.slice(0, idx).trim();
+        const val = line.slice(idx + 1).trim();
+        if (key && val) result[key] = val;
+      }
+    }
+    return result;
+  };
+
   const handleSubmit = e => {
     e.preventDefault();
 
@@ -82,6 +101,10 @@ const ProductForm = ({ onSubmit }) => {
       ...form,
       colors: form.colors.split(',').map(c => c.trim()).filter(Boolean),
       sizes: form.sizes.split(',').map(s => s.trim()).filter(Boolean),
+      whatsInTheBox: form.whatsInTheBox.split(',').map(w => w.trim()).filter(Boolean),
+      specs: parseSpecsText(form.specsText),
+      warrantyMonths: Number(form.warrantyMonths || 12),
+      installationFee: Number(form.installationFee || 0),
       seasonalOffer: form.highlightTag === 'seasonal-offer',
       bestChoice: form.highlightTag === 'best-choice',
       mainCategory,
@@ -98,7 +121,8 @@ const ProductForm = ({ onSubmit }) => {
 
       <div className="form-grid">
         <input name="name" placeholder="Product Name" value={form.name} onChange={handleChange} required />
-        <input name="price" type="number" placeholder="Price" value={form.price} onChange={handleChange} required />
+        <input name="sku" placeholder="SKU / Model Code (optional)" value={form.sku} onChange={handleChange} />
+        <input name="price" type="number" placeholder="Price (Ksh)" value={form.price} onChange={handleChange} required />
         <input name="stock" type="number" placeholder="Stock" value={form.stock} onChange={handleChange} required />
 
         <select
@@ -109,7 +133,16 @@ const ProductForm = ({ onSubmit }) => {
           <option value="false">Out of Stock</option>
         </select>
 
-        {/* ✅ Popular product checkbox */}
+        <select name="condition" value={form.condition} onChange={handleChange}>
+          <option value="new">Brand New</option>
+          <option value="refurbished">Certified Refurbished</option>
+          <option value="open-box">Open Box</option>
+        </select>
+
+        <input name="warrantyMonths" type="number" min="0" placeholder="Warranty (months)" value={form.warrantyMonths} onChange={handleChange} />
+        <input name="installationFee" type="number" min="0" placeholder="Installation Fee (Ksh, optional)" value={form.installationFee} onChange={handleChange} />
+
+        {/* Popular product checkbox */}
         <label className="checkbox-label">
           <input
             type="checkbox"
@@ -122,7 +155,7 @@ const ProductForm = ({ onSubmit }) => {
           Mark as Popular Product
         </label>
 
-        {/* ✅ Highlight Tag Selector */}
+        {/* Highlight Tag Selector */}
         <select
           name="highlightTag"
           value={form.highlightTag}
@@ -139,7 +172,9 @@ const ProductForm = ({ onSubmit }) => {
         <input name="sizes" placeholder="Sizes (comma separated)" value={form.sizes} onChange={handleChange} />
       </div>
 
-      <textarea name="features" placeholder="Specifications" rows={3} value={form.features} onChange={handleChange} />
+      <input name="whatsInTheBox" placeholder="What's in the box (comma separated, e.g. Stereo, Wiring Harness, Remote)" value={form.whatsInTheBox} onChange={handleChange} />
+      <textarea name="specsText" placeholder="Structured Specs (one per line, e.g. Screen Size: 6.8 inch)" rows={3} value={form.specsText} onChange={handleChange} />
+      <textarea name="features" placeholder="Key Highlights" rows={3} value={form.features} onChange={handleChange} />
       <textarea name="description" placeholder="Product Description" rows={3} value={form.description} onChange={handleChange} />
 
       <div className="form-grid">

@@ -10,6 +10,7 @@ import {
   MdPhone,
 } from 'react-icons/md';
 import { useCart } from '../context/CartContext';
+import { useCompare } from '../context/CompareContext';
 import { api, apiUrl } from '../utils/api';
 import './Navbar.css';
 
@@ -23,6 +24,8 @@ const Header = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { totalItems } = useCart();
+  const compareCtx = useCompare();
+  const compareCount = compareCtx?.compareList?.length || 0;
 
   const dropdownRef = useRef();
   const accountRef = useRef();
@@ -121,6 +124,9 @@ const Header = () => {
           <Link to="/shop?sort=newest" className="nav-link-button">Newest</Link>
           <Link to="/shop?popular=true" className="nav-link-button">Bestsellers</Link>
           <Link to="/shop?best=true" className="nav-link-button">On Sale</Link>
+          <Link to="/compare" className="nav-link-button">
+            Compare{compareCount > 0 ? ` (${compareCount})` : ''}
+          </Link>
           <Link to="/shipping" className="nav-link-button">Delivery &amp; Returns</Link>
         </nav>
       </div>

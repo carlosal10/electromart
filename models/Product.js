@@ -14,6 +14,17 @@ const productSchema = new mongoose.Schema(
     colors: [String], // e.g., ["Red", "Black"]
     sizes: [String], // e.g., ["S", "M", "L"]
 
+    sku: { type: String, trim: true, index: true, sparse: true },
+    condition: {
+      type: String,
+      enum: ['new', 'refurbished', 'open-box'],
+      default: 'new',
+    },
+    warrantyMonths: { type: Number, default: 12, min: 0 },
+    installationFee: { type: Number, default: 0, min: 0 },
+    whatsInTheBox: [String],
+    specs: { type: Map, of: String, default: {} },
+
     features: { type: String },
     description: { type: String },
 

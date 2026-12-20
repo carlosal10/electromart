@@ -99,6 +99,12 @@ describe('auth and admin role enforcement', () => {
         subcategory: 'LED',
         brand: 'Vision',
         photoUrls: ['https://example.com/tv.jpg'],
+        sku: 'VIS-32-HD',
+        condition: 'new',
+        warrantyMonths: 24,
+        installationFee: 1500,
+        whatsInTheBox: ['TV Unit', 'Remote', 'Wall Bracket'],
+        specs: { 'Screen Size': '32 inch', Resolution: 'HD Ready' },
         seasonalOffer: true,
         bestChoice: true,
       });
@@ -106,6 +112,11 @@ describe('auth and admin role enforcement', () => {
     expect(response.status).toBe(201);
     expect(saveSpy).toHaveBeenCalledTimes(1);
     expect(response.body.product.stock).toBe(0);
+    expect(response.body.product.sku).toBe('VIS-32-HD');
+    expect(response.body.product.warrantyMonths).toBe(24);
+    expect(response.body.product.installationFee).toBe(1500);
+    expect(response.body.product.whatsInTheBox).toEqual(['TV Unit', 'Remote', 'Wall Bracket']);
+    expect(response.body.product.specs).toEqual({ 'Screen Size': '32 inch', Resolution: 'HD Ready' });
     expect(response.body.product.seasonalOffer).toBe(true);
     expect(response.body.product.isSeasonal).toBe(true);
     expect(response.body.product.bestChoice).toBe(true);

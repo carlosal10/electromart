@@ -30,9 +30,9 @@ const Footer = () => (
         <h4>Customer Service</h4>
         <ul>
           <li><Link to="/wishlist">Wishlist</Link></li>
+          <li><Link to="/compare">Compare Products</Link></li>
           <li><Link to="/shipping">Shipping &amp; Returns</Link></li>
           <li><Link to="/faq">FAQs</Link></li>
-          <li><Link to="/products/popular">Bestsellers</Link></li>
         </ul>
       </div>
 

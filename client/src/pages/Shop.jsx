@@ -4,6 +4,7 @@ import { FiShoppingCart } from 'react-icons/fi';
 import { toast } from 'react-toastify';
 
 import { useCart } from '../context/CartContext';
+import { useCompare } from '../context/CompareContext';
 import { apiUrl, extractProducts } from '../utils/api';
 import './Shop.css';
 
@@ -24,6 +25,7 @@ const Shop = ({ presetPopular = false }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { addToCart } = useCart();
+  const compareCtx = useCompare();
 
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
@@ -373,6 +375,21 @@ const Shop = ({ presetPopular = false }) => {
                       >
                         <FiShoppingCart /> Add to Cart
                       </button>
+                      {compareCtx && (
+                        <button
+                          type="button"
+                          className="shop-clear-btn"
+                          style={{ marginTop: '0.35rem', fontSize: '0.82rem' }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const { added, limitReached } = compareCtx.toggleCompare(product);
+                            if (limitReached) toast.warn('You can compare up to 4 products.');
+                            else if (added) toast.success('Added to compare list.');
+                          }}
+                        >
+                          {compareCtx.isInCompare(product._id) ? 'In Compare' : 'Compare'}
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
