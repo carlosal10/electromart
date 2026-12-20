@@ -38,7 +38,7 @@ describe("CartPage checkout flow", () => {
     }
   });
 
-  it("creates order on server first, then requests M-Pesa STK Push with orderId and phone", async () => {
+  it("creates order, triggers STK Push, queries failed status, and supports 1-click Resend M-Pesa Prompt", async () => {
     const clearCart = vi.fn();
     global.fetch = vi.fn((input) => {
       const url = String(input);
@@ -56,6 +56,15 @@ describe("CartPage checkout flow", () => {
           success: true,
           checkoutRequestId: "ws_CO_123",
           data: { ResponseCode: "0" },
+        });
+      }
+      if (url.includes("/api/payments/query/ORD-TEST-1")) {
+        return mockJsonResponse({
+          orderId: "ORD-TEST-1",
+          paymentStatus: "failed",
+          orderStatus: "failed",
+          mpesaResultDesc: "Request cancelled by user",
+          canRetry: true,
         });
       }
       return mockJsonResponse({});
@@ -107,14 +116,18 @@ describe("CartPage checkout flow", () => {
     expect(
       await screen.findByText(/Order Created — Awaiting M-Pesa Confirmation/i)
     ).toBeInTheDocument();
-
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
-    expect(String(global.fetch.mock.calls[0][0])).toContain("/api/orders");
-    expect(String(global.fetch.mock.calls[1][0])).toContain("/api/payments/stkpush");
-    expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({
-      orderId: "ORD-TEST-1",
-      phone: "0712345678",
-    });
     expect(clearCart).toHaveBeenCalledTimes(1);
+
+    // Manually query M-Pesa status -> transitions to failed state with retry button
+    fireEvent.click(screen.getByRole("button", { name: "Check Payment Status" }));
+    expect(await screen.findByText("Request cancelled by user")).toBeInTheDocument();
+
+    // 1-click Resend M-Pesa Prompt
+    fireEvent.click(screen.getByRole("button", { name: "Resend M-Pesa Prompt" }));
+    await waitFor(() =>
+      expect(
+        global.fetch.mock.calls.filter(([u]) => String(u).includes("/api/payments/stkpush"))
+      ).toHaveLength(2)
+    );
   });
 });

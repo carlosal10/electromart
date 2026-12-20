@@ -36,6 +36,8 @@ const orderSchema = new mongoose.Schema(
     mpesaCheckoutRequestId: { type: String, index: true, sparse: true },
     mpesaReceiptNumber: { type: String, index: true, sparse: true },
     mpesaResultDesc: { type: String },
+    stockReserved: { type: Boolean, default: false },
+    reservationExpiresAt: { type: Date },
     paidAt: { type: Date },
     date: { type: Date, default: Date.now },
   },

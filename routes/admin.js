@@ -6,6 +6,7 @@ import Product from '../models/Product.js';
 import Order, { ORDER_STATUSES, PAYMENT_STATUSES } from '../models/Order.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { auditLog } from '../middleware/audit.js';
+import { restoreStock } from '../utils/inventory.js';
 import { logger } from '../utils/logger.js';
 
 const router = express.Router();
@@ -115,6 +116,13 @@ router.patch('/orders/:id/status', async (req, res) => {
       { new: true, runValidators: true }
     );
     if (!order) return res.status(404).json({ error: 'Order not found' });
+
+    if (['cancelled', 'failed'].includes(updates.orderStatus) && order.stockReserved) {
+      await restoreStock(order.items);
+      order.stockReserved = false;
+      await order.save();
+    }
+
     return res.json({ message: 'Order updated', order });
   } catch (err) {
     logger.error({ err }, 'Failed to update order status');

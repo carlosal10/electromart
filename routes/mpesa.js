@@ -2,8 +2,9 @@ import express from 'express';
 import axios from 'axios';
 
 import Order from '../models/Order.js';
-import Product from '../models/Product.js';
+import PaymentTransaction from '../models/PaymentTransaction.js';
 import { requireAuth } from '../middleware/auth.js';
+import { InsufficientStockError, reserveStock, restoreStock } from '../utils/inventory.js';
 import { logger } from '../utils/logger.js';
 
 const router = express.Router();
@@ -17,6 +18,7 @@ const getMpesaConfig = () => {
     consumerKey: process.env.MPESA_CONSUMER_KEY || process.env.CONSUMER_KEY || '',
     consumerSecret: process.env.MPESA_CONSUMER_SECRET || process.env.CONSUMER_SECRET || '',
     callbackUrl: process.env.MPESA_CALLBACK_URL || process.env.CALLBACK_URL || '',
+    callbackSecret: process.env.MPESA_CALLBACK_SECRET || '',
   };
 };
 
@@ -44,7 +46,110 @@ const getAccessToken = async (config) => {
   return data.access_token;
 };
 
-// POST /api/payments/stkpush - initiate STK Push using server-owned order total
+const buildOrderStatusResponse = (order) => ({
+  orderId: order.orderId,
+  paymentStatus: order.paymentStatus,
+  orderStatus: order.orderStatus,
+  totalCost: order.totalCost,
+  mpesaCheckoutRequestId: order.mpesaCheckoutRequestId || null,
+  mpesaReceiptNumber: order.mpesaReceiptNumber || null,
+  mpesaResultDesc: order.mpesaResultDesc || null,
+  canRetry:
+    order.paymentMethod === 'mpesa' &&
+    ['pending', 'failed'].includes(order.orderStatus) &&
+    order.paymentStatus !== 'paid',
+});
+
+const applyPaymentOutcome = async (
+  order,
+  { resultCode, resultDesc, receipt, paidAmount, checkoutRequestId }
+) => {
+  // Idempotency guard: never process a paid order twice or double-mutate stock
+  if (order.paymentStatus === 'paid') {
+    return 'already_processed';
+  }
+
+  const numericCode = Number(resultCode);
+
+  if (numericCode === 0) {
+    if (
+      paidAmount !== undefined &&
+      Math.round(Number(paidAmount)) < Math.round(Number(order.totalCost))
+    ) {
+      order.paymentStatus = 'failed';
+      order.orderStatus = 'failed';
+      order.mpesaResultDesc = 'Paid amount is less than order total';
+      if (order.stockReserved) {
+        await restoreStock(order.items);
+        order.stockReserved = false;
+      }
+      await order.save();
+      await PaymentTransaction.findOneAndUpdate(
+        { checkoutRequestId },
+        { $set: { status: 'failed', resultCode: numericCode, resultDesc: order.mpesaResultDesc } }
+      ).catch(() => undefined);
+      logger.warn({ orderId: order.orderId, checkoutRequestId }, 'Underpayment detected in Daraja callback');
+      return 'amount_mismatch';
+    }
+
+    // Reserve/decrement stock if it was not already reserved at order creation
+    if (!order.stockReserved) {
+      await reserveStock(order.items || []).catch((err) => {
+        logger.warn({ err, orderId: order.orderId }, 'Stock decrement warning on paid callback');
+      });
+      order.stockReserved = true;
+    }
+
+    order.paymentStatus = 'paid';
+    order.orderStatus = 'paid';
+    if (receipt) order.mpesaReceiptNumber = String(receipt);
+    order.mpesaResultDesc = resultDesc ? String(resultDesc) : 'Payment confirmed';
+    order.paidAt = new Date();
+    await order.save();
+
+    await PaymentTransaction.findOneAndUpdate(
+      { checkoutRequestId },
+      {
+        $set: {
+          status: 'paid',
+          resultCode: 0,
+          resultDesc: order.mpesaResultDesc,
+          receiptNumber: order.mpesaReceiptNumber,
+        },
+      }
+    ).catch(() => undefined);
+
+    logger.info({ orderId: order.orderId, checkoutRequestId }, 'M-Pesa payment confirmed');
+    return 'paid';
+  }
+
+  // Payment failed or cancelled by user: release reserved stock so other buyers aren't blocked
+  if (order.stockReserved) {
+    await restoreStock(order.items);
+    order.stockReserved = false;
+  }
+
+  order.paymentStatus = 'failed';
+  order.orderStatus = 'failed';
+  order.mpesaResultDesc = resultDesc ? String(resultDesc) : 'Payment failed or cancelled';
+  await order.save();
+
+  await PaymentTransaction.findOneAndUpdate(
+    { checkoutRequestId },
+    {
+      $set: {
+        status: 'failed',
+        resultCode: numericCode,
+        resultDesc: order.mpesaResultDesc,
+      },
+    }
+  ).catch(() => undefined);
+
+  logger.info({ orderId: order.orderId, checkoutRequestId, resultCode: numericCode }, 'M-Pesa payment failed');
+  return 'failed';
+};
+
+// POST /api/payments/stkpush - initiate or retry STK Push using server-owned order total
 router.post('/stkpush', requireAuth, async (req, res) => {
   const rawPhone = req.body?.phone || req.body?.phoneNumber;
   const orderId = String(req.body?.orderId || req.body?.accountReference || '').trim();
@@ -55,7 +160,9 @@ router.post('/stkpush', requireAuth, async (req, res) => {
 
   const msisdn = normalizeKenyanPhone(rawPhone);
   if (!msisdn) {
-    return res.status(400).json({ error: 'Enter a valid Kenyan M-Pesa phone number (e.g. 07XXXXXXXX or 2547XXXXXXXX).' });
+    return res.status(400).json({
+      error: 'Enter a valid Kenyan M-Pesa phone number (e.g. 07XXXXXXXX or 2547XXXXXXXX).',
+    });
   }
 
   const config = getMpesaConfig();
@@ -80,50 +187,91 @@ router.post('/stkpush', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'Invalid order total for payment.' });
     }
 
-    const token = await getAccessToken(config);
-    const timestamp = getTimestamp();
-    const password = getPassword(config.shortCode, config.passKey, timestamp);
+    // If retrying a previously failed order whose stock was released, re-reserve stock first
+    let newlyReserved = false;
+    if (!order.stockReserved && Array.isArray(order.items) && order.items.length > 0) {
+      await reserveStock(order.items);
+      order.stockReserved = true;
+      newlyReserved = true;
+    }
 
-    const payload = {
-      BusinessShortCode: config.shortCode,
-      Password: password,
-      Timestamp: timestamp,
-      TransactionType: 'CustomerPayBillOnline',
-      Amount: amount,
-      PartyA: msisdn,
-      PartyB: config.shortCode,
-      PhoneNumber: msisdn,
-      CallBackURL: config.callbackUrl,
-      AccountReference: order.orderId,
-      TransactionDesc: 'Electromart Order Payment',
-    };
+    try {
+      const token = await getAccessToken(config);
+      const timestamp = getTimestamp();
+      const password = getPassword(config.shortCode, config.passKey, timestamp);
+      const callbackUrl = config.callbackSecret
+        ? `${config.callbackUrl}${config.callbackUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(config.callbackSecret)}`
+        : config.callbackUrl;
 
-    const { data } = await axios.post(
-      `${config.baseUrl}/mpesa/stkpush/v1/processrequest`,
-      payload,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
+      const payload = {
+        BusinessShortCode: config.shortCode,
+        Password: password,
+        Timestamp: timestamp,
+        TransactionType: 'CustomerPayBillOnline',
+        Amount: amount,
+        PartyA: msisdn,
+        PartyB: config.shortCode,
+        PhoneNumber: msisdn,
+        CallBackURL: callbackUrl,
+        AccountReference: order.orderId,
+        TransactionDesc: 'Electromart Order Payment',
+      };
 
-    if (data?.ResponseCode && data.ResponseCode !== '0') {
-      return res.status(502).json({
-        success: false,
-        error: data.ResponseDescription || 'Failed to initiate M-Pesa STK push.',
+      const { data } = await axios.post(
+        `${config.baseUrl}/mpesa/stkpush/v1/processrequest`,
+        payload,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+
+      if (data?.ResponseCode && data.ResponseCode !== '0') {
+        if (newlyReserved) {
+          await restoreStock(order.items);
+          order.stockReserved = false;
+        }
+        return res.status(502).json({
+          success: false,
+          error: data.ResponseDescription || 'Failed to initiate M-Pesa STK push.',
+        });
+      }
+
+      order.paymentStatus = 'payment_requested';
+      order.orderStatus = 'payment_requested';
+      order.mpesaResultDesc = undefined;
+      if (data?.CheckoutRequestID) {
+        order.mpesaCheckoutRequestId = data.CheckoutRequestID;
+      }
+      await order.save();
+
+      if (order._id) {
+        const tx = new PaymentTransaction({
+          order: order._id,
+          orderId: order.orderId,
+          user: req.user.id,
+          provider: 'mpesa',
+          phone: msisdn,
+          amount,
+          checkoutRequestId: data?.CheckoutRequestID,
+          merchantRequestId: data?.MerchantRequestID,
+          status: 'initiated',
+        });
+        await tx.save().catch(() => undefined);
+      }
+
+      return res.json({
+        success: true,
+        checkoutRequestId: data?.CheckoutRequestID || null,
+        data,
       });
+    } catch (innerErr) {
+      if (newlyReserved) {
+        await restoreStock(order.items).catch(() => undefined);
+      }
+      throw innerErr;
     }
-
-    order.paymentStatus = 'payment_requested';
-    order.orderStatus = 'payment_requested';
-    if (data?.CheckoutRequestID) {
-      order.mpesaCheckoutRequestId = data.CheckoutRequestID;
-    }
-    await order.save();
-
-    return res.json({
-      success: true,
-      checkoutRequestId: data?.CheckoutRequestID || null,
-      data,
-    });
   } catch (err) {
+    if (err instanceof InsufficientStockError) {
+      return res.status(409).json({ success: false, error: err.message });
+    }
     logger.error({ err: err.response?.data || err.message, orderId }, 'M-Pesa STK Push error');
     return res.status(500).json({
       success: false,
@@ -132,8 +280,85 @@ router.post('/stkpush', requireAuth, async (req, res) => {
   }
 });
 
+// GET /api/payments/status/:orderId - live payment status polling for checkout UX
+router.get('/status/:orderId', requireAuth, async (req, res) => {
+  try {
+    const order = await Order.findOne({ orderId: req.params.orderId, user: req.user.id });
+    if (!order) {
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+    res.set('Cache-Control', 'no-store');
+    return res.json(buildOrderStatusResponse(order));
+  } catch (err) {
+    logger.error({ err }, 'Failed to fetch payment status');
+    return res.status(500).json({ error: 'Failed to check payment status.' });
+  }
+});
+
+// POST /api/payments/query/:orderId - Daraja STK Query fallback if callback is delayed/dropped
+router.post('/query/:orderId', requireAuth, async (req, res) => {
+  const config = getMpesaConfig();
+  if (!config.shortCode || !config.passKey || !config.consumerKey || !config.consumerSecret) {
+    return res.status(503).json({ error: 'M-Pesa payment gateway is not configured.' });
+  }
+
+  try {
+    const order = await Order.findOne({ orderId: req.params.orderId, user: req.user.id });
+    if (!order) {
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+
+    if (order.paymentStatus === 'paid' || order.orderStatus === 'cancelled') {
+      return res.json(buildOrderStatusResponse(order));
+    }
+
+    if (!order.mpesaCheckoutRequestId) {
+      return res.status(400).json({ error: 'No M-Pesa payment request exists for this order.' });
+    }
+
+    const token = await getAccessToken(config);
+    const timestamp = getTimestamp();
+    const password = getPassword(config.shortCode, config.passKey, timestamp);
+
+    const { data } = await axios.post(
+      `${config.baseUrl}/mpesa/stkpushquery/v1/query`,
+      {
+        BusinessShortCode: config.shortCode,
+        Password: password,
+        Timestamp: timestamp,
+        CheckoutRequestID: order.mpesaCheckoutRequestId,
+      },
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+
+    // Daraja returns ResultCode only once the prompt has completed (0 = paid, non-zero = failed/cancelled)
+    if (data?.ResultCode !== undefined && data?.ResultCode !== null && data?.ResultCode !== '') {
+      await applyPaymentOutcome(order, {
+        resultCode: data.ResultCode,
+        resultDesc: data.ResultDesc,
+        checkoutRequestId: order.mpesaCheckoutRequestId,
+      });
+    }
+
+    res.set('Cache-Control', 'no-store');
+    return res.json(buildOrderStatusResponse(order));
+  } catch (err) {
+    logger.error({ err: err.response?.data || err.message }, 'Daraja STK query error');
+    return res.status(502).json({ error: 'Could not verify payment status with M-Pesa right now.' });
+  }
+});
+
 // POST /api/payments/callback - idempotent Safaricom Daraja callback handler
 router.post('/callback', async (req, res) => {
+  const config = getMpesaConfig();
+  if (config.callbackSecret) {
+    const provided = req.query?.token || req.headers['x-callback-secret'];
+    if (provided !== config.callbackSecret) {
+      logger.warn('Rejected Daraja callback with invalid secret token');
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+  }
+
   const stkCallback = req.body?.Body?.stkCallback;
   const checkoutRequestId = stkCallback?.CheckoutRequestID;
   const resultCode = stkCallback?.ResultCode;
@@ -150,58 +375,20 @@ router.post('/callback', async (req, res) => {
       return res.json({ status: 'ignored' });
     }
 
-    // Idempotency guard: never process a paid order twice or double-decrement stock
-    if (order.paymentStatus === 'paid') {
-      return res.json({ status: 'already_processed' });
-    }
+    const metadataItems = stkCallback?.CallbackMetadata?.Item || [];
+    const readMeta = (name) => metadataItems.find((item) => item?.Name === name)?.Value;
+    const receipt = readMeta('MpesaReceiptNumber');
+    const paidAmount = readMeta('Amount');
 
-    if (Number(resultCode) === 0) {
-      const metadataItems = stkCallback?.CallbackMetadata?.Item || [];
-      const readMeta = (name) => metadataItems.find((item) => item?.Name === name)?.Value;
-      const receipt = readMeta('MpesaReceiptNumber');
-      const paidAmount = readMeta('Amount');
+    const status = await applyPaymentOutcome(order, {
+      resultCode,
+      resultDesc,
+      receipt,
+      paidAmount,
+      checkoutRequestId,
+    });
 
-      if (paidAmount !== undefined && Math.round(Number(paidAmount)) < Math.round(Number(order.totalCost))) {
-        order.paymentStatus = 'failed';
-        order.orderStatus = 'failed';
-        order.mpesaResultDesc = 'Paid amount is less than order total';
-        await order.save();
-        logger.warn({ orderId: order.orderId, checkoutRequestId }, 'Underpayment detected in Daraja callback');
-        return res.json({ status: 'amount_mismatch' });
-      }
-
-      order.paymentStatus = 'paid';
-      order.orderStatus = 'paid';
-      order.mpesaReceiptNumber = receipt ? String(receipt) : undefined;
-      order.mpesaResultDesc = resultDesc ? String(resultDesc) : 'Payment confirmed';
-      order.paidAt = new Date();
-      await order.save();
-
-      // Reduce product stock atomically without going negative
-      for (const item of order.items || []) {
-        if (item.productId && item.quantity > 0) {
-          await Product.updateOne(
-            { _id: item.productId, stock: { $gte: item.quantity } },
-            { $inc: { stock: -item.quantity } }
-          );
-          await Product.updateOne(
-            { _id: item.productId, stock: { $lte: 0 } },
-            { $set: { inStock: false } }
-          );
-        }
-      }
-
-      logger.info({ orderId: order.orderId, checkoutRequestId }, 'M-Pesa payment confirmed');
-      return res.json({ status: 'paid' });
-    }
-
-    order.paymentStatus = 'failed';
-    order.orderStatus = 'failed';
-    order.mpesaResultDesc = resultDesc ? String(resultDesc) : 'Payment failed or cancelled';
-    await order.save();
-
-    logger.info({ orderId: order.orderId, checkoutRequestId, resultCode }, 'M-Pesa payment failed');
-    return res.json({ status: 'failed' });
+    return res.json({ status });
   } catch (err) {
     logger.error({ err, checkoutRequestId }, 'Error processing Daraja callback');
     return res.status(500).json({ error: 'Callback processing failed' });

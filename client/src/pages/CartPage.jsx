@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CartContext } from '../context/CartContext';
 import { toast } from 'react-toastify';
@@ -22,6 +22,9 @@ const CartPage = () => {
   const [showCheckout, setShowCheckout] = useState(false);
   const [paymentComplete, setPaymentComplete] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState(null);
+  const [paymentState, setPaymentState] = useState(null);
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [retryingPayment, setRetryingPayment] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [form, setForm] = useState({
     email: '',
@@ -32,6 +35,46 @@ const CartPage = () => {
   });
 
   const isLoggedIn = !!localStorage.getItem('token');
+
+  // Live poll M-Pesa payment status every 3s while awaiting user PIN confirmation
+  useEffect(() => {
+    if (
+      !paymentComplete ||
+      form.paymentMethod !== 'mpesa' ||
+      !confirmedOrder?.orderId ||
+      paymentState?.paymentStatus === 'paid' ||
+      paymentState?.paymentStatus === 'failed' ||
+      paymentState?.orderStatus === 'cancelled'
+    ) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const { data } = await api.get(
+          `/api/payments/status/${encodeURIComponent(confirmedOrder.orderId)}`
+        );
+        if (!cancelled && data) {
+          setPaymentState(data);
+        }
+      } catch {
+        // Keep polling gracefully on transient network blips
+      }
+    };
+
+    const intervalId = setInterval(poll, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+    };
+  }, [
+    paymentComplete,
+    form.paymentMethod,
+    confirmedOrder?.orderId,
+    paymentState?.paymentStatus,
+    paymentState?.orderStatus,
+  ]);
 
   const handleCheckoutClick = () => {
     if (!isLoggedIn) {
@@ -74,7 +117,7 @@ const CartPage = () => {
     try {
       setIsLoading(true);
 
-      // 1. Create pending order on the backend (server calculates authoritative total)
+      // 1. Create pending order on the backend (server calculates authoritative total & reserves stock)
       const { data: orderRes } = await api.post('/api/orders', orderPayload);
       const createdOrder = orderRes?.order || { orderId: generatedOrderId, totalCost };
 
@@ -89,6 +132,12 @@ const CartPage = () => {
           throw new Error(mpesaRes?.error || 'Failed to send M-Pesa payment prompt.');
         }
 
+        setPaymentState({
+          orderId: createdOrder.orderId,
+          paymentStatus: 'payment_requested',
+          orderStatus: 'payment_requested',
+          totalCost: createdOrder.totalCost,
+        });
         toast.info('Check your phone to complete the M-Pesa payment prompt.');
       }
 
@@ -108,26 +157,143 @@ const CartPage = () => {
     }
   };
 
+  const handleQueryMpesaStatus = async () => {
+    if (!confirmedOrder?.orderId) return;
+    setCheckingStatus(true);
+    try {
+      const { data } = await api.post(
+        `/api/payments/query/${encodeURIComponent(confirmedOrder.orderId)}`
+      );
+      setPaymentState(data);
+      if (data?.paymentStatus === 'paid') {
+        toast.success('M-Pesa payment confirmed!');
+      } else if (data?.paymentStatus === 'failed') {
+        toast.warn(data?.mpesaResultDesc || 'M-Pesa payment was not completed.');
+      } else {
+        toast.info('Still awaiting M-Pesa PIN confirmation.');
+      }
+    } catch (err) {
+      toast.error(err.message || 'Could not query M-Pesa status right now.');
+    } finally {
+      setCheckingStatus(false);
+    }
+  };
+
+  const handleRetryMpesaPrompt = async () => {
+    if (!confirmedOrder?.orderId || !form.mpesaPhone.trim()) return;
+    setRetryingPayment(true);
+    try {
+      const { data } = await api.post('/api/payments/stkpush', {
+        orderId: confirmedOrder.orderId,
+        phone: form.mpesaPhone.trim(),
+      });
+      if (!data?.success) {
+        throw new Error(data?.error || 'Failed to resend M-Pesa prompt.');
+      }
+      setPaymentState((prev) => ({
+        ...(prev || {}),
+        paymentStatus: 'payment_requested',
+        orderStatus: 'payment_requested',
+        mpesaResultDesc: null,
+      }));
+      toast.info('New M-Pesa prompt sent! Check your phone.');
+    } catch (err) {
+      toast.error(err.message || 'Could not resend M-Pesa prompt.');
+    } finally {
+      setRetryingPayment(false);
+    }
+  };
+
+  const renderOrderHeading = () => {
+    if (form.paymentMethod === 'cod') return 'Order Confirmed (Cash on Delivery)';
+    if (paymentState?.paymentStatus === 'paid') return 'Payment Confirmed — Order Paid';
+    if (paymentState?.paymentStatus === 'failed') return 'M-Pesa Payment Not Completed';
+    return 'Order Created — Awaiting M-Pesa Confirmation';
+  };
+
   return (
     <div className="cart-page">
       <h2>Your Cart</h2>
 
       {paymentComplete ? (
         <>
-          <h3>
-            {form.paymentMethod === 'cod'
-              ? 'Order Confirmed (Cash on Delivery)'
-              : 'Order Created — Awaiting M-Pesa Confirmation'}
-          </h3>
+          <h3>{renderOrderHeading()}</h3>
           <div className="order-summary">
             <p><strong>Order ID:</strong> {confirmedOrder?.orderId}</p>
-            <p><strong>Verified Total:</strong> Ksh {Number(confirmedOrder?.totalCost ?? totalCost).toLocaleString()}</p>
-            <p><strong>Payment Method:</strong> {form.paymentMethod === 'cod' ? 'Cash on Delivery' : 'M-Pesa STK Push'}</p>
+            <p>
+              <strong>Verified Total:</strong> Ksh{' '}
+              {Number(confirmedOrder?.totalCost ?? totalCost).toLocaleString()}
+            </p>
+            <p>
+              <strong>Payment Method:</strong>{' '}
+              {form.paymentMethod === 'cod' ? 'Cash on Delivery' : 'M-Pesa STK Push'}
+            </p>
+
+            {form.paymentMethod === 'mpesa' && (
+              <div
+                style={{
+                  margin: '0.75rem 0',
+                  padding: '0.85rem',
+                  borderRadius: '8px',
+                  background:
+                    paymentState?.paymentStatus === 'paid'
+                      ? '#dcfce7'
+                      : paymentState?.paymentStatus === 'failed'
+                      ? '#fee2e2'
+                      : '#fef3c7',
+                }}
+              >
+                <p style={{ margin: '0 0 0.5rem' }}>
+                  <strong>Live Payment Status:</strong>{' '}
+                  {(paymentState?.paymentStatus || 'payment_requested').replace('_', ' ')}
+                </p>
+                {paymentState?.mpesaReceiptNumber && (
+                  <p style={{ margin: '0 0 0.5rem' }}>
+                    <strong>M-Pesa Receipt:</strong> {paymentState.mpesaReceiptNumber}
+                  </p>
+                )}
+                {paymentState?.mpesaResultDesc && (
+                  <p style={{ margin: '0 0 0.5rem' }}>{paymentState.mpesaResultDesc}</p>
+                )}
+
+                {paymentState?.paymentStatus !== 'paid' && (
+                  <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+                    <button
+                      type="button"
+                      onClick={handleQueryMpesaStatus}
+                      disabled={checkingStatus}
+                    >
+                      {checkingStatus ? 'Checking M-Pesa...' : 'Check Payment Status'}
+                    </button>
+                    {paymentState?.paymentStatus === 'failed' && (
+                      <button
+                        type="button"
+                        onClick={handleRetryMpesaPrompt}
+                        disabled={retryingPayment}
+                      >
+                        {retryingPayment ? 'Resending...' : 'Resend M-Pesa Prompt'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             <p><strong>Email:</strong> {form.email}</p>
             <p><strong>Phone:</strong> {form.phone}</p>
             <p><strong>Address:</strong> {form.address}</p>
-            <p><strong>Expected Delivery:</strong> <span className="delivery-estimate">Within 2–3 working days</span></p>
-            <button onClick={() => navigate('/')}>Back to Shop</button>
+            <p>
+              <strong>Expected Delivery:</strong>{' '}
+              <span className="delivery-estimate">Within 2–3 working days</span>
+            </p>
+            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.75rem' }}>
+              <button type="button" onClick={() => navigate('/profile')}>
+                View My Orders
+              </button>
+              <button type="button" onClick={() => navigate('/shop')}>
+                Continue Shopping
+              </button>
+            </div>
           </div>
         </>
       ) : cart.length === 0 ? (
@@ -164,10 +330,21 @@ const CartPage = () => {
                     <small><strong>Features:</strong> {item.features}</small><br />
                     <small><strong>Description:</strong> {item.description}</small>
                   </td>
-                  <td><input type="number" value={item.quantity} min="1" onChange={(e) => updateQuantity(item._id, +e.target.value)} /></td>
+                  <td>
+                    <input
+                      type="number"
+                      value={item.quantity}
+                      min="1"
+                      onChange={(e) => updateQuantity(item._id, +e.target.value)}
+                    />
+                  </td>
                   <td>Ksh {item.price}</td>
                   <td>Ksh {item.price * item.quantity}</td>
-                  <td><button onClick={() => removeFromCart(item._id)}>Remove</button></td>
+                  <td>
+                    <button type="button" onClick={() => removeFromCart(item._id)}>
+                      Remove
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -178,23 +355,54 @@ const CartPage = () => {
             <p><strong>Total Cost:</strong> Ksh {totalCost}</p>
             {!showCheckout ? (
               <>
-                <button onClick={handleCheckoutClick}>Proceed to Checkout</button>
-                <button onClick={clearCart} style={{ marginLeft: '1rem' }}>Clear Cart</button>
+                <button type="button" onClick={handleCheckoutClick}>
+                  Proceed to Checkout
+                </button>
+                <button type="button" onClick={clearCart} style={{ marginLeft: '1rem' }}>
+                  Clear Cart
+                </button>
               </>
             ) : (
               <div className="checkout-form">
                 <h3>Checkout Details</h3>
-                <input type="email" placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
-                <input type="text" placeholder="Phone Number" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} required />
-                <input type="text" placeholder="Residential Address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} required />
-                <select value={form.paymentMethod} onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })}>
+                <input
+                  type="email"
+                  placeholder="Email"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  required
+                />
+                <input
+                  type="text"
+                  placeholder="Phone Number"
+                  value={form.phone}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  required
+                />
+                <input
+                  type="text"
+                  placeholder="Residential Address"
+                  value={form.address}
+                  onChange={(e) => setForm({ ...form, address: e.target.value })}
+                  required
+                />
+                <select
+                  value={form.paymentMethod}
+                  onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })}
+                >
                   <option value="mpesa">Pay via M-Pesa</option>
                   <option value="cod">Cash on Delivery</option>
                 </select>
                 {form.paymentMethod === 'mpesa' && (
-                  <input type="text" placeholder="M-Pesa Phone Number" value={form.mpesaPhone} onChange={(e) => setForm({ ...form, mpesaPhone: e.target.value })} required />
+                  <input
+                    type="text"
+                    placeholder="M-Pesa Phone Number"
+                    value={form.mpesaPhone}
+                    onChange={(e) => setForm({ ...form, mpesaPhone: e.target.value })}
+                    required
+                  />
                 )}
-                <button onClick={handlePlaceOrder} disabled={isLoading}>
+                <button type="button" onClick={handlePlaceOrder} disabled={isLoading}>
                   {isLoading ? 'Processing...' : 'Place Order'}
                 </button>
               </div>

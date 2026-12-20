@@ -5,15 +5,17 @@ import mongoose from 'mongoose';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import { requireAuth } from '../middleware/auth.js';
+import { InsufficientStockError, reserveStock, restoreStock } from '../utils/inventory.js';
 import { logger } from '../utils/logger.js';
 
 const router = express.Router();
 
 const ALLOWED_PAYMENT_METHODS = ['mpesa', 'cod'];
+const RESERVATION_TTL_MS = 15 * 60 * 1000;
 
 const generateOrderId = () => `ORD-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
-// POST /api/orders - Place new order with server-authoritative pricing & stock checks
+// POST /api/orders - Place new order with server-authoritative pricing & atomic stock reservation
 router.post('/', requireAuth, async (req, res) => {
   const {
     orderId,
@@ -50,6 +52,7 @@ router.post('/', requireAuth, async (req, res) => {
     quantityByProductId.set(idStr, (quantityByProductId.get(idStr) || 0) + qty);
   }
 
+  let reservedItems = [];
   try {
     const requestedIds = Array.from(quantityByProductId.keys());
     const dbProducts = await Product.find({ _id: { $in: requestedIds } });
@@ -87,6 +90,10 @@ router.post('/', requireAuth, async (req, res) => {
       totalCost += unitPrice * quantity;
     }
 
+    // Atomically reserve stock before creating the order to prevent concurrent overselling
+    await reserveStock(verifiedItems);
+    reservedItems = verifiedItems;
+
     const resolvedOrderId =
       typeof orderId === 'string' && orderId.trim() ? orderId.trim() : generateOrderId();
 
@@ -102,14 +109,55 @@ router.post('/', requireAuth, async (req, res) => {
       paymentMethod: normalizedMethod,
       paymentStatus: normalizedMethod === 'cod' ? 'cod' : 'pending',
       orderStatus: 'pending',
+      stockReserved: true,
+      reservationExpiresAt: normalizedMethod === 'mpesa' ? new Date(Date.now() + RESERVATION_TTL_MS) : undefined,
       date: new Date(),
     });
 
     await newOrder.save();
     return res.status(201).json({ message: 'Order saved successfully', order: newOrder });
   } catch (err) {
+    if (reservedItems.length > 0) {
+      await restoreStock(reservedItems).catch((restoreErr) => {
+        logger.error({ err: restoreErr }, 'Failed to rollback reserved stock after order error');
+      });
+    }
+    if (err instanceof InsufficientStockError) {
+      return res.status(409).json({ error: err.message });
+    }
     logger.error({ err }, 'Order creation error');
     return res.status(500).json({ error: 'Failed to save order' });
+  }
+});
+
+// POST /api/orders/:orderId/cancel - customer cancels unpaid/pending order and restores reserved stock
+router.post('/:orderId/cancel', requireAuth, async (req, res) => {
+  try {
+    const order = await Order.findOne({ orderId: req.params.orderId, user: req.user.id });
+    if (!order) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+    if (order.orderStatus === 'paid' || order.orderStatus === 'fulfilled' || order.paymentStatus === 'paid') {
+      return res.status(400).json({ error: 'Paid or fulfilled orders cannot be cancelled directly.' });
+    }
+    if (order.orderStatus === 'cancelled') {
+      return res.json({ message: 'Order already cancelled', order });
+    }
+
+    if (order.stockReserved) {
+      await restoreStock(order.items);
+      order.stockReserved = false;
+    }
+    order.orderStatus = 'cancelled';
+    if (order.paymentStatus !== 'cod') {
+      order.paymentStatus = 'failed';
+    }
+    await order.save();
+
+    return res.json({ message: 'Order cancelled', order });
+  } catch (err) {
+    logger.error({ err }, 'Order cancellation error');
+    return res.status(500).json({ error: 'Failed to cancel order' });
   }
 });
 
