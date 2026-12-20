@@ -42,11 +42,36 @@ describe("CartPage checkout flow", () => {
     const clearCart = vi.fn();
     global.fetch = vi.fn((input) => {
       const url = String(input);
+      if (url.includes("/api/shipping/zones")) {
+        return mockJsonResponse({
+          zones: [
+            { id: "pickup", label: "In-Store Pickup (Nairobi HQ)", fee: 0, freeOver: 0, eta: "Ready in 2 hours" },
+            { id: "nairobi_cbd", label: "Nairobi CBD Rider", fee: 200, freeOver: 25000, eta: "Same-day" },
+          ],
+        });
+      }
+      if (url.includes("/api/coupons/validate")) {
+        return mockJsonResponse({
+          valid: true,
+          code: "SAVE1000",
+          discountType: "fixed",
+          discountValue: 1000,
+          discountAmount: 1000,
+        });
+      }
       if (url.includes("/api/orders")) {
         return mockJsonResponse(
           {
             message: "Order saved successfully",
-            order: { orderId: "ORD-TEST-1", totalCost: 15000, paymentStatus: "pending" },
+            order: {
+              orderId: "ORD-TEST-1",
+              subtotal: 15000,
+              shippingFee: 200,
+              discountAmount: 1000,
+              couponCode: "SAVE1000",
+              totalCost: 14200,
+              paymentStatus: "pending",
+            },
           },
           201
         );
@@ -97,6 +122,13 @@ describe("CartPage checkout flow", () => {
       </MemoryRouter>
     );
 
+    // Apply promo code before checkout
+    fireEvent.change(screen.getByLabelText("Promo code"), {
+      target: { value: "SAVE1000" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply Promo" }));
+    expect(await screen.findByText(/Promo Discount \(SAVE1000\)/i)).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole("button", { name: "Proceed to Checkout" }));
     fireEvent.change(screen.getByPlaceholderText("Email"), {
       target: { value: "shopper@example.com" },
@@ -117,6 +149,12 @@ describe("CartPage checkout flow", () => {
       await screen.findByText(/Order Created — Awaiting M-Pesa Confirmation/i)
     ).toBeInTheDocument();
     expect(clearCart).toHaveBeenCalledTimes(1);
+
+    const orderCall = global.fetch.mock.calls.find(([u]) => String(u).includes("/api/orders"));
+    expect(JSON.parse(orderCall[1].body)).toMatchObject({
+      shippingZone: "nairobi_cbd",
+      couponCode: "SAVE1000",
+    });
 
     // Manually query M-Pesa status -> transitions to failed state with retry button
     fireEvent.click(screen.getByRole("button", { name: "Check Payment Status" }));

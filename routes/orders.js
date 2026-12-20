@@ -4,8 +4,11 @@ import mongoose from 'mongoose';
 
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
+import Coupon from '../models/Coupon.js';
 import { requireAuth } from '../middleware/auth.js';
 import { InsufficientStockError, reserveStock, restoreStock } from '../utils/inventory.js';
+import { calculateShippingQuote } from '../utils/shipping.js';
+import { evaluateCoupon } from '../utils/coupons.js';
 import { logger } from '../utils/logger.js';
 
 const router = express.Router();
@@ -24,6 +27,8 @@ router.post('/', requireAuth, async (req, res) => {
     customerPhone,
     deliveryAddress,
     paymentMethod,
+    shippingZone,
+    couponCode,
   } = req.body || {};
 
   const normalizedMethod = String(paymentMethod || '').trim().toLowerCase();
@@ -53,6 +58,7 @@ router.post('/', requireAuth, async (req, res) => {
   }
 
   let reservedItems = [];
+  let incrementedCouponId = null;
   try {
     const requestedIds = Array.from(quantityByProductId.keys());
     const dbProducts = await Product.find({ _id: { $in: requestedIds } });
@@ -60,7 +66,7 @@ router.post('/', requireAuth, async (req, res) => {
 
     const verifiedItems = [];
     let totalItems = 0;
-    let totalCost = 0;
+    let subtotal = 0;
 
     for (const [productId, quantity] of quantityByProductId.entries()) {
       const product = productsById.get(productId);
@@ -87,8 +93,44 @@ router.post('/', requireAuth, async (req, res) => {
       });
 
       totalItems += quantity;
-      totalCost += unitPrice * quantity;
+      subtotal += unitPrice * quantity;
     }
+
+    // Delivery fee calculation (defaults to pickup Ksh 0 when omitted for backward compatibility)
+    const resolvedZoneId = shippingZone ? String(shippingZone).trim().toLowerCase() : 'pickup';
+    const shippingQuote = calculateShippingQuote(resolvedZoneId, subtotal);
+    if (!shippingQuote) {
+      return res.status(400).json({ error: 'Invalid delivery zone selected.' });
+    }
+    const shippingFee = shippingQuote.shippingFee;
+
+    // Optional server-validated promo code discount
+    let appliedCouponCode;
+    let discountAmount = 0;
+    const rawCoupon = String(couponCode || '').trim().toUpperCase();
+    if (rawCoupon) {
+      const coupon = await Coupon.findOne({ code: rawCoupon });
+      if (!coupon) {
+        return res.status(400).json({ error: 'Invalid promo code.' });
+      }
+      const evaluation = evaluateCoupon(coupon, subtotal);
+      if (!evaluation.valid) {
+        return res.status(400).json({ error: evaluation.reason });
+      }
+      const usageFilter = { _id: coupon._id, active: true };
+      if (typeof coupon.usageLimit === 'number') {
+        usageFilter.usedCount = { $lt: coupon.usageLimit };
+      }
+      const incRes = await Coupon.updateOne(usageFilter, { $inc: { usedCount: 1 } });
+      if (!incRes || incRes.modifiedCount !== 1) {
+        return res.status(409).json({ error: 'Promo code usage limit has been reached.' });
+      }
+      incrementedCouponId = coupon._id;
+      appliedCouponCode = coupon.code;
+      discountAmount = evaluation.discountAmount;
+    }
+
+    const totalCost = Math.max(1, subtotal + shippingFee - discountAmount);
 
     // Atomically reserve stock before creating the order to prevent concurrent overselling
     await reserveStock(verifiedItems);
@@ -102,6 +144,11 @@ router.post('/', requireAuth, async (req, res) => {
       user: req.user.id,
       items: verifiedItems,
       totalItems,
+      subtotal,
+      shippingZone: shippingQuote.zoneId,
+      shippingFee,
+      couponCode: appliedCouponCode,
+      discountAmount,
       totalCost,
       customerEmail: customerEmail.trim(),
       customerPhone: customerPhone.trim(),
@@ -121,6 +168,9 @@ router.post('/', requireAuth, async (req, res) => {
       await restoreStock(reservedItems).catch((restoreErr) => {
         logger.error({ err: restoreErr }, 'Failed to rollback reserved stock after order error');
       });
+    }
+    if (incrementedCouponId) {
+      await Coupon.updateOne({ _id: incrementedCouponId }, { $inc: { usedCount: -1 } }).catch(() => undefined);
     }
     if (err instanceof InsufficientStockError) {
       return res.status(409).json({ error: err.message });

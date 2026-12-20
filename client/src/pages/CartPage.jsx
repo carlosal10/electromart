@@ -1,9 +1,16 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CartContext } from '../context/CartContext';
 import { toast } from 'react-toastify';
 import { api } from '../utils/api';
 import './styles.css';
+
+const DEFAULT_ZONES = [
+  { id: 'pickup', label: 'In-Store Pickup (Nairobi HQ)', fee: 0, freeOver: 0, eta: 'Ready in 2 hours (Mon–Sat)' },
+  { id: 'nairobi_cbd', label: 'Nairobi CBD Rider', fee: 200, freeOver: 25000, eta: 'Same-day delivery (2–4 hrs)' },
+  { id: 'nairobi_metro', label: 'Nairobi Metro & Suburbs', fee: 350, freeOver: 35000, eta: 'Same-day / Next business day' },
+  { id: 'upcountry', label: 'Upcountry Courier (Nationwide)', fee: 600, freeOver: 50000, eta: '1–3 working days' },
+];
 
 const useCart = () => useContext(CartContext);
 
@@ -26,6 +33,11 @@ const CartPage = () => {
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [retryingPayment, setRetryingPayment] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [zones, setZones] = useState(DEFAULT_ZONES);
+  const [shippingZone, setShippingZone] = useState('nairobi_cbd');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
   const [form, setForm] = useState({
     email: '',
     phone: '',
@@ -35,6 +47,38 @@ const CartPage = () => {
   });
 
   const isLoggedIn = !!localStorage.getItem('token');
+
+  // Load delivery zones from backend (falls back gracefully to defaults)
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/api/shipping/zones')
+      .then(({ data }) => {
+        if (active && Array.isArray(data?.zones) && data.zones.length > 0) {
+          setZones(data.zones);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const selectedZoneObj = useMemo(
+    () => zones.find((z) => z.id === shippingZone) || zones[0] || DEFAULT_ZONES[0],
+    [zones, shippingZone]
+  );
+
+  const estimatedShipping = useMemo(() => {
+    if (!selectedZoneObj) return 0;
+    if (selectedZoneObj.fee > 0 && selectedZoneObj.freeOver > 0 && totalCost >= selectedZoneObj.freeOver) {
+      return 0;
+    }
+    return selectedZoneObj.fee;
+  }, [selectedZoneObj, totalCost]);
+
+  const estimatedDiscount = appliedCoupon?.discountAmount || 0;
+  const estimatedGrandTotal = Math.max(0, totalCost + estimatedShipping - estimatedDiscount);
 
   // Live poll M-Pesa payment status every 3s while awaiting user PIN confirmation
   useEffect(() => {
@@ -76,6 +120,29 @@ const CartPage = () => {
     paymentState?.orderStatus,
   ]);
 
+  const handleApplyCoupon = async () => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) {
+      toast.warn('Enter a promo code to apply.');
+      return;
+    }
+
+    setApplyingCoupon(true);
+    try {
+      const { data } = await api.post('/api/coupons/validate', {
+        code,
+        subtotal: totalCost,
+      });
+      setAppliedCoupon(data);
+      toast.success(`Promo code ${data.code} applied (- Ksh ${Number(data.discountAmount).toLocaleString()})`);
+    } catch (err) {
+      setAppliedCoupon(null);
+      toast.error(err.message || 'Invalid promo code.');
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
+
   const handleCheckoutClick = () => {
     if (!isLoggedIn) {
       toast.info('Please login or signup to complete checkout.');
@@ -112,6 +179,8 @@ const CartPage = () => {
       customerPhone: form.phone.trim(),
       deliveryAddress: form.address.trim(),
       paymentMethod: form.paymentMethod,
+      shippingZone,
+      ...(appliedCoupon?.code ? { couponCode: appliedCoupon.code } : {}),
     };
 
     try {
@@ -119,7 +188,10 @@ const CartPage = () => {
 
       // 1. Create pending order on the backend (server calculates authoritative total & reserves stock)
       const { data: orderRes } = await api.post('/api/orders', orderPayload);
-      const createdOrder = orderRes?.order || { orderId: generatedOrderId, totalCost };
+      const createdOrder = orderRes?.order || {
+        orderId: generatedOrderId,
+        totalCost: estimatedGrandTotal,
+      };
 
       // 2. If M-Pesa, trigger STK Push for the server-verified order
       if (form.paymentMethod === 'mpesa') {
@@ -222,8 +294,17 @@ const CartPage = () => {
             <p><strong>Order ID:</strong> {confirmedOrder?.orderId}</p>
             <p>
               <strong>Verified Total:</strong> Ksh{' '}
-              {Number(confirmedOrder?.totalCost ?? totalCost).toLocaleString()}
+              {Number(confirmedOrder?.totalCost ?? estimatedGrandTotal).toLocaleString()}
             </p>
+            {Number(confirmedOrder?.shippingFee) > 0 && (
+              <p><strong>Delivery Fee:</strong> Ksh {Number(confirmedOrder.shippingFee).toLocaleString()}</p>
+            )}
+            {Number(confirmedOrder?.discountAmount) > 0 && (
+              <p>
+                <strong>Promo Savings ({confirmedOrder.couponCode}):</strong> - Ksh{' '}
+                {Number(confirmedOrder.discountAmount).toLocaleString()}
+              </p>
+            )}
             <p>
               <strong>Payment Method:</strong>{' '}
               {form.paymentMethod === 'cod' ? 'Cash on Delivery' : 'M-Pesa STK Push'}
@@ -284,7 +365,7 @@ const CartPage = () => {
             <p><strong>Address:</strong> {form.address}</p>
             <p>
               <strong>Expected Delivery:</strong>{' '}
-              <span className="delivery-estimate">Within 2–3 working days</span>
+              <span className="delivery-estimate">{selectedZoneObj?.eta || 'Within 1–3 working days'}</span>
             </p>
             <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.75rem' }}>
               <button type="button" onClick={() => navigate('/profile')}>
@@ -351,8 +432,65 @@ const CartPage = () => {
           </table>
 
           <div className="cart-summary">
+            <div style={{ marginBottom: '1rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+              <label htmlFor="delivery-zone-select" style={{ fontWeight: 600 }}>
+                Delivery Option:
+                <select
+                  id="delivery-zone-select"
+                  value={shippingZone}
+                  onChange={(e) => setShippingZone(e.target.value)}
+                  style={{ marginLeft: '0.5rem', padding: '0.4rem' }}
+                >
+                  {zones.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.label} — {z.fee === 0 ? 'Free' : `Ksh ${z.fee}`} ({z.eta})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  type="text"
+                  placeholder="Promo Code (e.g. SAVE10)"
+                  aria-label="Promo code"
+                  value={couponInput}
+                  onChange={(e) => setCouponInput(e.target.value)}
+                  style={{ padding: '0.45rem 0.65rem' }}
+                />
+                <button type="button" onClick={handleApplyCoupon} disabled={applyingCoupon}>
+                  {applyingCoupon ? 'Applying...' : 'Apply Promo'}
+                </button>
+                {appliedCoupon && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppliedCoupon(null);
+                      setCouponInput('');
+                    }}
+                  >
+                    Remove Promo
+                  </button>
+                )}
+              </div>
+            </div>
+
             <p><strong>Total Items:</strong> {totalItems}</p>
-            <p><strong>Total Cost:</strong> Ksh {totalCost}</p>
+            <p><strong>Subtotal:</strong> Ksh {totalCost.toLocaleString()}</p>
+            <p>
+              <strong>Delivery ({selectedZoneObj?.label}):</strong>{' '}
+              {estimatedShipping === 0 ? 'Free' : `Ksh ${estimatedShipping.toLocaleString()}`}
+            </p>
+            {estimatedDiscount > 0 && (
+              <p style={{ color: '#15803d' }}>
+                <strong>Promo Discount ({appliedCoupon?.code}):</strong> - Ksh{' '}
+                {estimatedDiscount.toLocaleString()}
+              </p>
+            )}
+            <p style={{ fontSize: '1.1rem' }}>
+              <strong>Estimated Total:</strong> Ksh {estimatedGrandTotal.toLocaleString()}
+            </p>
+
             {!showCheckout ? (
               <>
                 <button type="button" onClick={handleCheckoutClick}>
