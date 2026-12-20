@@ -133,11 +133,43 @@ describe('product catalog endpoints', () => {
       totalPages: 1,
       total: 1,
     });
+    const escaped = { $regex: 'TV \\(4K\\)\\[Pro\\]', $options: 'i' };
     expect(countSpy).toHaveBeenCalledWith({
-      $or: [{ seasonalOffer: true }, { isSeasonal: true }],
-      name: { $regex: 'TV \\(4K\\)\\[Pro\\]', $options: 'i' },
+      $and: [
+        { $or: [{ seasonalOffer: true }, { isSeasonal: true }] },
+        {
+          $or: [
+            { name: escaped },
+            { brand: escaped },
+            { mainCategory: escaped },
+            { subcategory: escaped },
+            { description: escaped },
+          ],
+        },
+      ],
     });
     expect(findSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports brand, price range, inStock, and price_asc sort filters', async () => {
+    const countSpy = vi.spyOn(Product, 'countDocuments').mockResolvedValue(0);
+    const limitMock = vi.fn().mockResolvedValue([]);
+    const skipMock = vi.fn().mockReturnValue({ limit: limitMock });
+    const sortMock = vi.fn().mockReturnValue({ skip: skipMock });
+    vi.spyOn(Product, 'find').mockReturnValue({ sort: sortMock });
+
+    const response = await request(app).get(
+      '/api/products?category=Audio&brand=Pioneer&minPrice=5000&maxPrice=25000&inStock=true&sort=price_asc'
+    );
+
+    expect(response.status).toBe(200);
+    expect(countSpy).toHaveBeenCalledWith({
+      mainCategory: { $regex: '^Audio$', $options: 'i' },
+      brand: { $regex: '^Pioneer$', $options: 'i' },
+      inStock: true,
+      price: { $gte: 5000, $lte: 25000 },
+    });
+    expect(sortMock).toHaveBeenCalledWith({ price: 1 });
   });
 
   it('supports partial product updates for admins without crashing', async () => {

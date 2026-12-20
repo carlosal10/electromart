@@ -59,23 +59,83 @@ router.post('/', requireAuth, requireRole('admin'), validate(productCreateRules)
 // READ PRODUCTS (all / filtered)
 router.get('/', async (req, res) => {
   try {
-    const { category, subcategory, popular, seasonal, best, limit, search, sort, order, page } = req.query;
+    const {
+      category,
+      subcategory,
+      brand,
+      popular,
+      seasonal,
+      best,
+      inStock,
+      minPrice,
+      maxPrice,
+      limit,
+      search,
+      sort,
+      order,
+      page,
+    } = req.query;
     const filter = {};
+    const andClauses = [];
 
-    if (category) filter.mainCategory = String(category);
-    if (subcategory) filter.subcategory = String(subcategory);
+    if (category) {
+      filter.mainCategory = { $regex: `^${escapeRegex(String(category).trim())}$`, $options: 'i' };
+    }
+    if (subcategory) {
+      filter.subcategory = { $regex: `^${escapeRegex(String(subcategory).trim())}$`, $options: 'i' };
+    }
+    if (brand) {
+      filter.brand = { $regex: `^${escapeRegex(String(brand).trim())}$`, $options: 'i' };
+    }
     if (popular === 'true') filter.isPopular = true;
     if (seasonal === 'true') {
-      filter.$or = [{ seasonalOffer: true }, { isSeasonal: true }];
+      andClauses.push({ $or: [{ seasonalOffer: true }, { isSeasonal: true }] });
     }
     if (best === 'true') filter.bestChoice = true;
-    if (search && String(search).trim()) {
-      filter.name = { $regex: escapeRegex(String(search).trim()), $options: 'i' };
+    if (inStock === 'true') filter.inStock = true;
+
+    const parsedMin = minPrice !== undefined && minPrice !== '' ? Number(minPrice) : NaN;
+    const parsedMax = maxPrice !== undefined && maxPrice !== '' ? Number(maxPrice) : NaN;
+    if (!Number.isNaN(parsedMin) || !Number.isNaN(parsedMax)) {
+      filter.price = {};
+      if (!Number.isNaN(parsedMin)) filter.price.$gte = parsedMin;
+      if (!Number.isNaN(parsedMax)) filter.price.$lte = parsedMax;
     }
 
-    // Sorting: default by createdAt desc
-    const sortField = sort && ['name', 'price', 'createdAt'].includes(sort) ? sort : 'createdAt';
-    const sortOrder = order === 'asc' ? 1 : -1;
+    if (search && String(search).trim()) {
+      const safeRegex = { $regex: escapeRegex(String(search).trim()), $options: 'i' };
+      andClauses.push({
+        $or: [
+          { name: safeRegex },
+          { brand: safeRegex },
+          { mainCategory: safeRegex },
+          { subcategory: safeRegex },
+          { description: safeRegex },
+        ],
+      });
+    }
+
+    if (andClauses.length === 1) {
+      Object.assign(filter, andClauses[0]);
+    } else if (andClauses.length > 1) {
+      filter.$and = andClauses;
+    }
+
+    // Sorting: supports friendly presets (newest, price_asc, price_desc, popular, rating) and field+order
+    let sortSpec = { createdAt: -1 };
+    if (sort === 'price_asc') {
+      sortSpec = { price: 1 };
+    } else if (sort === 'price_desc') {
+      sortSpec = { price: -1 };
+    } else if (sort === 'popular') {
+      sortSpec = { isPopular: -1, createdAt: -1 };
+    } else if (sort === 'rating') {
+      sortSpec = { ratingAverage: -1, reviewsCount: -1, createdAt: -1 };
+    } else if (sort === 'newest') {
+      sortSpec = { createdAt: -1 };
+    } else if (sort && ['name', 'price', 'createdAt'].includes(sort)) {
+      sortSpec = { [sort]: order === 'asc' ? 1 : -1 };
+    }
 
     // Pagination
     const parsedPage = parseInt(page || '1', 10);
@@ -89,7 +149,7 @@ router.get('/', async (req, res) => {
     const totalPages = Math.ceil(total / limitNum);
 
     const products = await Product.find(filter)
-      .sort({ [sortField]: sortOrder })
+      .sort(sortSpec)
       .skip(skip)
       .limit(limitNum);
 

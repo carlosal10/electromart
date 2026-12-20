@@ -94,7 +94,10 @@ const PopularProducts = ({ limit = 8 }) => {
                 </p>
 
                 <p className="rating">
-                  <FiStar /> {product.rating || 4.5} ({product.reviewsCount || 12} reviews)
+                  <FiStar />{' '}
+                  {Number(product.reviewsCount) > 0
+                    ? `${Number(product.ratingAverage || 0).toFixed(1)} (${product.reviewsCount} review${product.reviewsCount === 1 ? '' : 's'})`
+                    : 'No reviews yet'}
                 </p>
 
                 {product.freeShipping && (

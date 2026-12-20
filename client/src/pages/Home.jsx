@@ -70,12 +70,12 @@ const Home = () => {
     const p = new URLSearchParams();
     if (activeCategory) p.set('category', activeCategory);
     if (activeSub) p.set('subcategory', activeSub);
+    p.set('limit', '12');
     return p.toString();
   }, [activeCategory, activeSub]);
 
-  // Load products when filters change
+  // Load products on initial visit and whenever filters change
   useEffect(() => {
-    if (!activeCategory) { setProducts([]); return; }
     const ac = new AbortController();
     setLoadingProducts(true);
 
@@ -94,7 +94,7 @@ const Home = () => {
       .finally(() => setLoadingProducts(false));
 
     return () => ac.abort();
-  }, [productQuery, activeCategory]);
+  }, [productQuery]);
 
   const handleCardClick = (id) => {
     navigate(`/product/${id}`);
@@ -114,7 +114,7 @@ const Home = () => {
 
   return (
     <div className="home-container">
-      {/* 🔥 Hero Banner */}
+      {/* Hero Banner */}
       {loadingHero ? (
         <div className="loading">Loading banner...</div>
       ) : heroData.length > 0 ? (
@@ -123,20 +123,33 @@ const Home = () => {
         <div className="error">No featured banners.</div>
       )}
 
-      {/* ✅ Popular Products */}
+      {/* Popular Products */}
       <PopularProducts />
 
-      {/* 🛍 Layout */}
+      {/* Layout */}
       <div className="layout">
-        {/* 📂 Sidebar Filters */}
+        {/* Sidebar Filters */}
         <aside className="filters">
           <h3>Browse Categories</h3>
+          <div className="filter-group">
+            <button
+              type="button"
+              className={`filter-btn ${!activeCategory ? 'active' : ''}`}
+              onClick={() => {
+                setActiveCategory(null);
+                setActiveSub(null);
+              }}
+            >
+              All Products
+            </button>
+          </div>
           {loadingCats ? (
             <p>Loading...</p>
           ) : (
             categories.map((cat) => (
               <div key={cat._id} className="filter-group">
                 <button
+                  type="button"
                   className={`filter-btn ${activeCategory === cat.name ? 'active' : ''}`}
                   onClick={() => {
                     setActiveCategory(cat.name);
@@ -150,6 +163,7 @@ const Home = () => {
                     {cat.subcategories.map((sub) => (
                       <li key={sub.name}>
                         <button
+                          type="button"
                           className={`sub-btn ${activeSub === sub.name ? 'active' : ''}`}
                           onClick={() => setActiveSub(sub.name)}
                         >
@@ -164,10 +178,10 @@ const Home = () => {
           )}
         </aside>
 
-        {/* 🛒 Products Section */}
+        {/* Products Section */}
         <section className="products-section">
           <h2 className="section-title">
-            {activeSub || activeCategory || 'Our Products'}
+            {activeSub || activeCategory || 'Latest Electronics'}
           </h2>
 
           {loadingProducts ? (
@@ -209,12 +223,15 @@ const Home = () => {
                       {product?.inStock ? 'In Stock' : 'Out of Stock'}
                     </p>
                     <p className="rating">
-                      ⭐ {Number(product?.rating) || 4.5} ({Number(product?.reviewsCount) || 12} reviews)
+                      {Number(product?.reviewsCount) > 0
+                        ? `★ ${Number(product.ratingAverage || 0).toFixed(1)} (${product.reviewsCount} review${product.reviewsCount === 1 ? '' : 's'})`
+                        : 'New arrival'}
                     </p>
                     {product?.freeShipping && (
-                      <p className="shipping">🚚 Free Shipping</p>
+                      <p className="shipping">Free Shipping</p>
                     )}
                     <button
+                      type="button"
                       className="cartBtn"
                       disabled={!product?.inStock}
                       onClick={(e) => handleAddToCart(e, product)}

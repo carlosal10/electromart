@@ -152,7 +152,13 @@ const CartPage = () => {
             <tbody>
               {cart.map((item) => (
                 <tr key={item._id}>
-                  <td><img src={item.photoUrl || 'https://via.placeholder.com/60'} alt={item.name} style={{ width: '60px', borderRadius: '6px' }} /></td>
+                  <td>
+                    <img
+                      src={item.photoUrls?.[0] || item.photoUrl || '/logo192.png'}
+                      alt={item.name}
+                      style={{ width: '60px', borderRadius: '6px' }}
+                    />
+                  </td>
                   <td>{item.name}</td>
                   <td>
                     <small><strong>Features:</strong> {item.features}</small><br />

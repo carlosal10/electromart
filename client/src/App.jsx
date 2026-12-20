@@ -6,6 +6,7 @@ import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
 import Home from './pages/Home';
+import Shop from './pages/Shop';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
 import Forbidden from './pages/Forbidden';
@@ -38,12 +39,17 @@ const AppRoutes = () => {
       <Routes>
         {/* Public Routes */}
         <Route path="/" element={<Home />} />
+        <Route path="/shop" element={<Shop />} />
+        <Route path="/products/popular" element={<Shop presetPopular />} />
+        <Route path="/category/:category" element={<Shop />} />
+        <Route path="/category/:category/:subcategory" element={<Shop />} />
         <Route path="/cart" element={<CartPage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/product/:id" element={<ProductDetail />} />
         <Route path="/wishlist" element={<Wishlist />} />
         <Route path="/profile" element={<Profile />} />
+        <Route path="/orders" element={<Navigate to="/profile" replace />} />
 
         <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>}>
           <Route index element={<Navigate to="overview" replace />} />
