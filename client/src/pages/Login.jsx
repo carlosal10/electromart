@@ -2,7 +2,7 @@
 // Purpose: add hard diagnostics for /login response shape and ensure token is extracted from JSON.
 
 import React, { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { api } from '../utils/api';
 
@@ -98,6 +98,10 @@ export default function Login() {
         <input name="password" type="password" placeholder="Password" value={form.password} onChange={onChange} required />
         <button type="submit" disabled={loading}>{loading ? 'Logging in…' : 'Login'}</button>
       </form>
+      <div style={{ marginTop: '1rem', display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem' }}>
+        <Link to="/forgot-password">Forgot password?</Link>
+        <Link to="/signup">Create an account</Link>
+      </div>
     </div>
   );
 }

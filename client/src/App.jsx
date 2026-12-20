@@ -10,6 +10,8 @@ import Shop from './pages/Shop';
 import InfoPage from './pages/InfoPage';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
 import Forbidden from './pages/Forbidden';
 import CartPage from './pages/CartPage';
 import ProductDetail from './components/ProductDetail';
@@ -52,6 +54,8 @@ const AppRoutes = () => {
         <Route path="/cart" element={<CartPage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/product/:id" element={<ProductDetail />} />
         <Route path="/wishlist" element={<Wishlist />} />
         <Route path="/profile" element={<Profile />} />

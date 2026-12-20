@@ -7,6 +7,9 @@ const userSchema = new mongoose.Schema(
     phone: { type: String, unique: true, trim: true, required: true },
     password: { type: String, required: true },
     role: { type: String, enum: ['user', 'admin'], default: 'user' },
+    tokenVersion: { type: Number, default: 0 },
+    resetPasswordTokenHash: { type: String, index: true, sparse: true },
+    resetPasswordExpiresAt: { type: Date },
     // Optional address field for user profiles
     address: { type: String, trim: true },
   },

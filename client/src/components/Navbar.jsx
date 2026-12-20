@@ -95,7 +95,12 @@ const Header = () => {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await api.post('/api/auth/logout');
+    } catch {
+      // Clear local session even if token was already expired
+    }
     localStorage.removeItem('token');
     setCurrentUser(null);
     setShowAccountMenu(false);
