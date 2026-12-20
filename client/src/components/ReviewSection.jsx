@@ -129,8 +129,24 @@ const ReviewSection = ({ productId }) => {
                 background: '#fff',
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.25rem' }}>
-                <strong>{review.user?.name || 'Verified Customer'}</strong>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <strong>{review.user?.name || 'Customer'}</strong>
+                  {review.verifiedPurchase && (
+                    <span
+                      style={{
+                        fontSize: '0.72rem',
+                        fontWeight: 600,
+                        padding: '0.12rem 0.45rem',
+                        borderRadius: '999px',
+                        background: '#dcfce7',
+                        color: '#166534',
+                      }}
+                    >
+                      Verified Purchase
+                    </span>
+                  )}
+                </div>
                 <span>{`${'★'.repeat(review.rating || 0)}${'☆'.repeat(5 - (review.rating || 0))}`}</span>
               </div>
               {review.comment && <p style={{ margin: 0 }}>{review.comment}</p>}

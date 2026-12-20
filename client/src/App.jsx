@@ -7,6 +7,7 @@ import 'react-toastify/dist/ReactToastify.css';
 
 import Home from './pages/Home';
 import Shop from './pages/Shop';
+import InfoPage from './pages/InfoPage';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
 import Forbidden from './pages/Forbidden';
@@ -43,6 +44,11 @@ const AppRoutes = () => {
         <Route path="/products/popular" element={<Shop presetPopular />} />
         <Route path="/category/:category" element={<Shop />} />
         <Route path="/category/:category/:subcategory" element={<Shop />} />
+        <Route path="/about" element={<InfoPage pageKey="about" />} />
+        <Route path="/shipping" element={<InfoPage pageKey="shipping" />} />
+        <Route path="/faq" element={<InfoPage pageKey="faq" />} />
+        <Route path="/privacy-policy" element={<InfoPage pageKey="privacy" />} />
+        <Route path="/terms" element={<InfoPage pageKey="terms" />} />
         <Route path="/cart" element={<CartPage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
