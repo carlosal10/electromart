@@ -29,6 +29,7 @@ import AdminOverview from './admin/AdminOverview';
 import AdminOrders from './admin/AdminOrders';
 import AdminProducts from './admin/AdminProducts';
 import AdminUsers from './admin/AdminUsers';
+import AdminRma from './admin/AdminRma';
 import AdminEntryPage from './admin/AdminEntryPage';
 import AdminRoute from './admin/AdminRoute';
 
@@ -70,6 +71,7 @@ const AppRoutes = () => {
           <Route path="orders" element={<AdminOrders />} />
           <Route path="products" element={<AdminProducts />} />
           <Route path="users" element={<AdminUsers />} />
+          <Route path="returns" element={<AdminRma />} />
           <Route path="data-entry" element={<AdminEntryPage />} />
         </Route>
 

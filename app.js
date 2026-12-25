@@ -21,6 +21,7 @@ import adminRoutes from './routes/admin.js';
 import uploadRoutes from './routes/uploads.js';
 import shippingRoutes from './routes/shipping.js';
 import couponRoutes from './routes/coupons.js';
+import rmaRoutes from './routes/rma.js';
 
 import { env } from './config/env.js';
 import { logger } from './utils/logger.js';
@@ -163,6 +164,7 @@ export const createApp = () => {
   app.use('/api/uploads', uploadRoutes);
   app.use('/api/shipping', shippingRoutes);
   app.use('/api/coupons', couponRoutes);
+  app.use('/api/rma', rmaRoutes);
 
   // Return clean JSON 404 for unknown API paths
   app.use('/api', (_req, res) => {

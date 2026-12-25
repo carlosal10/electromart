@@ -1,5 +1,6 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
 
 import Profile from "../pages/Profile";
@@ -61,10 +62,17 @@ describe("Customer Profile order history and Product Reviews", () => {
           },
         ]);
       }
+      if (url.includes("/api/rma/my-claims")) {
+        return mockJsonResponse({ claims: [] });
+      }
       return mockJsonResponse({});
     });
 
-    render(<Profile />);
+    render(
+      <MemoryRouter>
+        <Profile />
+      </MemoryRouter>
+    );
 
     expect(await screen.findByDisplayValue("Grace Wanjiku")).toBeInTheDocument();
     expect(await screen.findByText("Order ORD-777")).toBeInTheDocument();

@@ -5,8 +5,9 @@ import {
   MdShoppingCart,
   MdPeople,
   MdListAlt,
-  MdAddCircle
-} from 'react-icons/md'; // or use lucide icons
+  MdAddCircle,
+  MdAssignmentReturn,
+} from 'react-icons/md';
 import './AdminDashboard.css';
 
 const AdminDashboard = () => {
@@ -40,6 +41,12 @@ const AdminDashboard = () => {
               <Link to="/admin/users">
                 <MdPeople size={18} style={{ marginRight: 8 }} />
                 Users
+              </Link>
+            </li>
+            <li className={location.pathname === '/admin/returns' ? 'active' : ''}>
+              <Link to="/admin/returns">
+                <MdAssignmentReturn size={18} style={{ marginRight: 8 }} />
+                Returns &amp; Warranty
               </Link>
             </li>
             <li className={location.pathname === '/admin/data-entry' ? 'active' : ''}>
