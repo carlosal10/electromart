@@ -1,0 +1,1 @@
+import{j as e}from"./react-vendor-CawbEisK.js";const i=()=>e.jsxs("div",{style:{padding:40},children:[e.jsx("h2",{children:"Access Denied"}),e.jsx("p",{children:"You don't have permission to view this page."})]});export{i as default};
