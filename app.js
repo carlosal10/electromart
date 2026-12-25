@@ -54,7 +54,7 @@ const parseAllowedOrigins = () => {
 
 const allowedOrigins = parseAllowedOrigins();
 
-export const createApp = () => {
+export const createApp = (options = {}) => {
   const app = express();
 
   // Respect X-Forwarded-For behind reverse proxies (e.g. Render) so rate limiting uses client IP
@@ -194,7 +194,8 @@ export const createApp = () => {
     path.join(process.cwd(), 'build'),
     path.join(process.cwd(), 'client', 'build'),
   ];
-  const staticDir = possibleBuildDirs.find((d) => fs.existsSync(d));
+  const staticDir =
+    options.staticDir || possibleBuildDirs.find((d) => fs.existsSync(d));
   if (staticDir) {
     app.use(express.static(staticDir));
 

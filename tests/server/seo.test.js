@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import mongoose from 'mongoose';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
-import { app } from '../../app.js';
+import { app, createApp } from '../../app.js';
 import Product from '../../models/Product.js';
 import { buildProductJsonLd, injectProductSeoIntoHtml } from '../../routes/seo.js';
 
@@ -91,10 +94,20 @@ describe('SEO routes, sitemap.xml, and OpenGraph/JSON-LD injection (Slice 5A)', 
       }),
     });
 
-    const res = await request(app).get(`/product/${prodId}`);
-    expect(res.status).toBe(200);
-    expect(res.text).toContain('Pioneer DMH-Z6350BT');
-    expect(res.text).toContain('property="og:image"');
-    expect(res.text).toContain('application/ld+json');
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'electromart-seo-'));
+    try {
+      fs.writeFileSync(
+        path.join(tmpDir, 'index.html'),
+        '<!doctype html><html><head><title>Electromart</title></head><body><div id="root"></div></body></html>'
+      );
+      const seoApp = createApp({ staticDir: tmpDir });
+      const res = await request(seoApp).get(`/product/${prodId}`);
+      expect(res.status).toBe(200);
+      expect(res.text).toContain('Pioneer DMH-Z6350BT');
+      expect(res.text).toContain('property="og:image"');
+      expect(res.text).toContain('application/ld+json');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
