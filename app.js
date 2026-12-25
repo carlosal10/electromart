@@ -22,6 +22,7 @@ import uploadRoutes from './routes/uploads.js';
 import shippingRoutes from './routes/shipping.js';
 import couponRoutes from './routes/coupons.js';
 import rmaRoutes from './routes/rma.js';
+import stockAlertRoutes from './routes/stockAlerts.js';
 import seoRoutes, { injectProductSeoIntoHtml, resolveBaseUrl } from './routes/seo.js';
 import Product from './models/Product.js';
 
@@ -167,6 +168,7 @@ export const createApp = () => {
   app.use('/api/shipping', shippingRoutes);
   app.use('/api/coupons', couponRoutes);
   app.use('/api/rma', rmaRoutes);
+  app.use('/api/stock-alerts', stockAlertRoutes);
   app.use(seoRoutes);
 
   // Return clean JSON 404 for unknown API paths

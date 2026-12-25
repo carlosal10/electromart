@@ -6,7 +6,9 @@ import { useCart } from '../context/CartContext';
 import { useCompare } from '../context/CompareContext';
 import { api, apiUrl, extractProducts } from '../utils/api';
 import { optimizeImageUrl } from '../utils/images';
+import { recordRecentlyViewed } from '../utils/recentlyViewed';
 import ReviewSection from './ReviewSection';
+import RecentlyViewed from './RecentlyViewed';
 import './ProductDetail.css';
 
 const fallbackImage = '/images/fallback.jpg';
@@ -28,11 +30,16 @@ const ProductDetail = () => {
   const [zoomed, setZoomed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [alertEmail, setAlertEmail] = useState('');
+  const [alertPhone, setAlertPhone] = useState('');
+  const [submittingAlert, setSubmittingAlert] = useState(false);
+  const [alertSubscribed, setAlertSubscribed] = useState(false);
 
   const { addToCart } = useCart();
   const compareCtx = useCompare();
 
   useEffect(() => {
+    setAlertSubscribed(false);
     const fetchProduct = async () => {
       try {
         const res = await fetch(apiUrl(`/api/products/${id}`));
@@ -40,6 +47,7 @@ const ProductDetail = () => {
         const data = await res.json();
         setProduct(data);
         setMainImage(data.photoUrls?.[0] || fallbackImage);
+        recordRecentlyViewed(data);
         setError('');
       } catch (err) {
         setError(err.message);
@@ -102,6 +110,30 @@ const ProductDetail = () => {
 
   const handleImageClick = (url) => {
     setMainImage(url);
+  };
+
+  const handleStockAlertSubmit = async (e) => {
+    e.preventDefault();
+    if (!alertEmail.trim() && !alertPhone.trim()) {
+      toast.warn('Enter an email address or phone number.');
+      return;
+    }
+    setSubmittingAlert(true);
+    try {
+      await api.post('/api/stock-alerts', {
+        productId: product._id,
+        ...(alertEmail.trim() ? { email: alertEmail.trim() } : {}),
+        ...(alertPhone.trim() ? { phone: alertPhone.trim() } : {}),
+      });
+      setAlertSubscribed(true);
+      setAlertEmail('');
+      setAlertPhone('');
+      toast.success('You will be notified as soon as this item is back in stock!');
+    } catch (err) {
+      toast.error(err.message || 'Could not subscribe for back-in-stock alerts.');
+    } finally {
+      setSubmittingAlert(false);
+    }
   };
 
   if (loading) return <p className="loading">Loading product...</p>;
@@ -336,10 +368,68 @@ const ProductDetail = () => {
               Ask Specialist on WhatsApp
             </a>
           </div>
+
+          {(!product.inStock || product.stock === 0) && (
+            <div
+              style={{
+                marginTop: '1rem',
+                padding: '1rem',
+                borderRadius: '8px',
+                border: '1px solid #fecaca',
+                background: '#fef2f2',
+              }}
+            >
+              <h4 style={{ margin: '0 0 0.4rem', color: '#991b1b' }}>Notify Me When Back in Stock</h4>
+              {alertSubscribed ? (
+                <p style={{ margin: 0, color: '#166534', fontWeight: 600 }}>
+                  You&apos;re on the restock list! We&apos;ll notify you as soon as this item arrives.
+                </p>
+              ) : (
+                <form
+                  onSubmit={handleStockAlertSubmit}
+                  style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}
+                >
+                  <input
+                    type="email"
+                    aria-label="Restock alert email"
+                    placeholder="Email address"
+                    value={alertEmail}
+                    onChange={(e) => setAlertEmail(e.target.value)}
+                    style={{ padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', flex: '1 1 180px' }}
+                  />
+                  <input
+                    type="tel"
+                    aria-label="Restock alert phone"
+                    placeholder="Phone (e.g. 0712345678)"
+                    value={alertPhone}
+                    onChange={(e) => setAlertPhone(e.target.value)}
+                    style={{ padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', flex: '1 1 160px' }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={submittingAlert}
+                    style={{
+                      padding: '0.5rem 0.9rem',
+                      borderRadius: '6px',
+                      border: 'none',
+                      background: '#dc2626',
+                      color: '#ffffff',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {submittingAlert ? 'Saving...' : 'Notify Me'}
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
       <ReviewSection productId={id} />
+
+      <RecentlyViewed excludeId={id} />
 
       <div className="product-suggestions">
         <h3>Other Products You May Like</h3>

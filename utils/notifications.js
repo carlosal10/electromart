@@ -146,3 +146,11 @@ export const notifyRmaStatusUpdated = (claim) =>
     subject: `Electromart Claim ${claim?.claimNumber} Update`,
     message: `Your ${String(claim?.claimType || '').replace('_', ' ')} claim ${claim?.claimNumber} for ${claim?.productName} is now "${String(claim?.status || '').replace('_', ' ')}".${claim?.adminNotes ? ` Note: ${claim.adminNotes}` : ''}`,
   });
+
+export const notifyBackInStock = ({ email, phone, product }) =>
+  dispatchChannels({
+    email,
+    phone,
+    subject: `Back in Stock: ${product?.name} — Electromart Kenya`,
+    message: `Good news! ${product?.name} (${formatKES(product?.price)}) is back in stock at Electromart Kenya. Order now with M-Pesa before it sells out again!`,
+  });

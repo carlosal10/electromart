@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import { validate, productCreateRules, productUpdateRules } from '../middleware/validators.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { dispatchBackInStockAlerts } from './stockAlerts.js';
 
 const router = express.Router();
 
@@ -253,6 +254,15 @@ router.put('/:id', requireAuth, requireRole('admin'), validate(productUpdateRule
     );
 
     if (!updated) return res.status(404).json({ error: 'Product not found' });
+
+    const restocked =
+      updated.inStock !== false &&
+      (typeof updated.stock !== 'number' || updated.stock > 0) &&
+      (updates.inStock === true || (typeof updates.stock === 'number' && updates.stock > 0));
+    if (restocked) {
+      dispatchBackInStockAlerts(updated).catch(() => undefined);
+    }
+
     return res.json({ message: 'Product updated', product: updated });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to update product' });

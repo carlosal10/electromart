@@ -7,6 +7,7 @@ import { useCart } from '../context/CartContext';
 
 import Hero from '../components/Hero';
 import PopularProducts from '../components/PopularProducts';
+import RecentlyViewed from '../components/RecentlyViewed';
 import { apiUrl, extractProducts } from '../utils/api';
 import { optimizeImageUrl } from '../utils/images';
 import './App.css';
@@ -249,6 +250,8 @@ const Home = () => {
           )}
         </section>
       </div>
+
+      <RecentlyViewed />
     </div>
   );
 };
