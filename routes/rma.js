@@ -6,6 +6,7 @@ import RmaClaim, { RMA_CLAIM_TYPES, RMA_STATUSES } from '../models/RmaClaim.js';
 import Order from '../models/Order.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { auditLog } from '../middleware/audit.js';
+import { notifyRmaStatusUpdated } from '../utils/notifications.js';
 import { logger } from '../utils/logger.js';
 
 const router = express.Router();
@@ -140,6 +141,7 @@ router.patch('/:id', requireAuth, requireRole('admin'), auditLog(), async (req, 
     ).populate('user', 'name email phone');
 
     if (!claim) return res.status(404).json({ error: 'Claim not found.' });
+    notifyRmaStatusUpdated(claim).catch(() => undefined);
     return res.json({ message: 'Claim updated', claim });
   } catch (err) {
     logger.error({ err }, 'Failed to update RMA claim');

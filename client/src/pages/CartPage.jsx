@@ -27,6 +27,7 @@ const CartPage = () => {
 
   const navigate = useNavigate();
   const [showCheckout, setShowCheckout] = useState(false);
+  const [showProforma, setShowProforma] = useState(false);
   const [paymentComplete, setPaymentComplete] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState(null);
   const [paymentState, setPaymentState] = useState(null);
@@ -368,6 +369,14 @@ const CartPage = () => {
               <span className="delivery-estimate">{selectedZoneObj?.eta || 'Within 1–3 working days'}</span>
             </p>
             <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.75rem' }}>
+              {confirmedOrder?.orderId && (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/receipt/${encodeURIComponent(confirmedOrder.orderId)}`)}
+                >
+                  View Receipt &amp; Warranty
+                </button>
+              )}
               <button type="button" onClick={() => navigate('/profile')}>
                 View My Orders
               </button>
@@ -492,14 +501,21 @@ const CartPage = () => {
             </p>
 
             {!showCheckout ? (
-              <>
+              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <button type="button" onClick={handleCheckoutClick}>
                   Proceed to Checkout
                 </button>
-                <button type="button" onClick={clearCart} style={{ marginLeft: '1rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowProforma((prev) => !prev)}
+                  style={{ backgroundColor: '#1e293b' }}
+                >
+                  {showProforma ? 'Hide Proforma Quote' : 'Print / Save Proforma Quote'}
+                </button>
+                <button type="button" onClick={clearCart}>
                   Clear Cart
                 </button>
-              </>
+              </div>
             ) : (
               <div className="checkout-form">
                 <h3>Checkout Details</h3>
@@ -546,6 +562,98 @@ const CartPage = () => {
               </div>
             )}
           </div>
+
+          {showProforma && (
+            <section className="proforma-card" aria-label="Proforma Invoice Quote">
+              <div className="proforma-header">
+                <div>
+                  <h3>Electromart — Proforma Quote</h3>
+                  <p>Nairobi HQ, Kenya · +254 712 345 678 · support@electromart.com</p>
+                </div>
+                <div style={{ textAlign: 'right', fontSize: '0.88rem' }}>
+                  <p style={{ margin: '0.15rem 0' }}>
+                    <strong>Quote Ref:</strong> {orderId || 'PROFORMA-DRAFT'}
+                  </p>
+                  <p style={{ margin: '0.15rem 0' }}>
+                    <strong>Date:</strong>{' '}
+                    {new Date().toLocaleDateString('en-KE', {
+                      year: 'numeric',
+                      month: 'short',
+                      day: 'numeric',
+                    })}
+                  </p>
+                  <p style={{ margin: '0.15rem 0' }}>
+                    <strong>Valid For:</strong> 7 Days
+                  </p>
+                </div>
+              </div>
+
+              <table>
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>SKU</th>
+                    <th>Qty</th>
+                    <th>Unit Price</th>
+                    <th>Line Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cart.map((item) => (
+                    <tr key={`proforma-${item._id}`}>
+                      <td>{item.name}</td>
+                      <td>{item.sku || '—'}</td>
+                      <td>{item.quantity}</td>
+                      <td>Ksh {Number(item.price || 0).toLocaleString()}</td>
+                      <td>Ksh {(Number(item.price || 0) * Number(item.quantity || 1)).toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div className="proforma-totals">
+                <div className="proforma-total-row">
+                  <span>Subtotal</span>
+                  <span>Ksh {totalCost.toLocaleString()}</span>
+                </div>
+                <div className="proforma-total-row">
+                  <span>Delivery ({selectedZoneObj?.label})</span>
+                  <span>{estimatedShipping === 0 ? 'Free' : `Ksh ${estimatedShipping.toLocaleString()}`}</span>
+                </div>
+                {estimatedDiscount > 0 && (
+                  <div className="proforma-total-row" style={{ color: '#15803d' }}>
+                    <span>Promo Discount ({appliedCoupon?.code})</span>
+                    <span>- Ksh {estimatedDiscount.toLocaleString()}</span>
+                  </div>
+                )}
+                <div className="proforma-total-row" style={{ color: '#64748b', fontSize: '0.85rem' }}>
+                  <span>VAT (16% inclusive)</span>
+                  <span>Ksh {Math.round((estimatedGrandTotal * 16) / 116).toLocaleString()}</span>
+                </div>
+                <div className="proforma-total-row grand">
+                  <span>Grand Total</span>
+                  <span>Ksh {estimatedGrandTotal.toLocaleString()}</span>
+                </div>
+              </div>
+
+              <div className="proforma-actions no-print">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  style={{ backgroundColor: '#111827' }}
+                >
+                  Print / Save PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowProforma(false)}
+                  style={{ backgroundColor: '#64748b' }}
+                >
+                  Close Quote
+                </button>
+              </div>
+            </section>
+          )}
         </>
       )}
     </div>

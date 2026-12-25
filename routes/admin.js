@@ -7,6 +7,7 @@ import Order, { ORDER_STATUSES, PAYMENT_STATUSES } from '../models/Order.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { auditLog } from '../middleware/audit.js';
 import { restoreStock } from '../utils/inventory.js';
+import { notifyOrderStatusUpdated } from '../utils/notifications.js';
 import { logger } from '../utils/logger.js';
 
 const router = express.Router();
@@ -123,6 +124,7 @@ router.patch('/orders/:id/status', async (req, res) => {
       await order.save();
     }
 
+    notifyOrderStatusUpdated(order).catch(() => undefined);
     return res.json({ message: 'Order updated', order });
   } catch (err) {
     logger.error({ err }, 'Failed to update order status');

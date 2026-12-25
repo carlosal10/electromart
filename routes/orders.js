@@ -9,6 +9,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { InsufficientStockError, reserveStock, restoreStock } from '../utils/inventory.js';
 import { calculateShippingQuote } from '../utils/shipping.js';
 import { evaluateCoupon } from '../utils/coupons.js';
+import { notifyOrderCreated } from '../utils/notifications.js';
 import { logger } from '../utils/logger.js';
 
 const router = express.Router();
@@ -86,9 +87,11 @@ router.post('/', requireAuth, async (req, res) => {
 
       verifiedItems.push({
         productId: product._id,
+        sku: product.sku || undefined,
         name: product.name,
         price: unitPrice,
         quantity,
+        warrantyMonths: typeof product.warrantyMonths === 'number' ? product.warrantyMonths : 12,
         photoUrl: product.photoUrls?.[0] || '',
       });
 
@@ -162,6 +165,8 @@ router.post('/', requireAuth, async (req, res) => {
     });
 
     await newOrder.save();
+    notifyOrderCreated(newOrder).catch(() => undefined);
+
     return res.status(201).json({ message: 'Order saved successfully', order: newOrder });
   } catch (err) {
     if (reservedItems.length > 0) {
@@ -227,6 +232,22 @@ router.get('/my-orders', requireAuth, async (req, res) => {
     return res.json(orders);
   } catch (err) {
     return res.status(500).json({ error: 'Could not fetch orders' });
+  }
+});
+
+// GET /api/orders/:orderId - fetch single order receipt (owner or admin)
+router.get('/:orderId', requireAuth, async (req, res) => {
+  try {
+    const filter =
+      req.user.role === 'admin'
+        ? { orderId: req.params.orderId }
+        : { orderId: req.params.orderId, user: req.user.id };
+
+    const order = await Order.findOne(filter);
+    if (!order) return res.status(404).json({ error: 'Order not found' });
+    return res.json({ order });
+  } catch (err) {
+    return res.status(500).json({ error: 'Could not fetch order receipt' });
   }
 });
 

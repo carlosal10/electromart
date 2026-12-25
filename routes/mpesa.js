@@ -5,6 +5,7 @@ import Order from '../models/Order.js';
 import PaymentTransaction from '../models/PaymentTransaction.js';
 import { requireAuth } from '../middleware/auth.js';
 import { InsufficientStockError, reserveStock, restoreStock } from '../utils/inventory.js';
+import { notifyPaymentConfirmed, notifyPaymentFailed } from '../utils/notifications.js';
 import { logger } from '../utils/logger.js';
 
 const router = express.Router();
@@ -120,6 +121,7 @@ const applyPaymentOutcome = async (
     ).catch(() => undefined);
 
     logger.info({ orderId: order.orderId, checkoutRequestId }, 'M-Pesa payment confirmed');
+    notifyPaymentConfirmed(order).catch(() => undefined);
     return 'paid';
   }
 
@@ -146,6 +148,7 @@ const applyPaymentOutcome = async (
   ).catch(() => undefined);
 
   logger.info({ orderId: order.orderId, checkoutRequestId, resultCode: numericCode }, 'M-Pesa payment failed');
+  notifyPaymentFailed(order).catch(() => undefined);
   return 'failed';
 };
 

@@ -20,6 +20,7 @@ import FloatingCart from './components/FloatingCart';
 import MiniCart from './components/MiniCart';
 import Wishlist from './pages/Wishlist';
 import Profile from './pages/Profile';
+import OrderReceipt from './pages/OrderReceipt';
 
 import { CartProvider, useCart } from './context/CartContext';
 import { CompareProvider } from './context/CompareContext';
@@ -63,6 +64,7 @@ const AppRoutes = () => {
         <Route path="/product/:id" element={<ProductDetail />} />
         <Route path="/wishlist" element={<Wishlist />} />
         <Route path="/profile" element={<Profile />} />
+        <Route path="/receipt/:orderId" element={<OrderReceipt />} />
         <Route path="/orders" element={<Navigate to="/profile" replace />} />
 
         <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>}>
