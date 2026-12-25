@@ -23,11 +23,14 @@ import shippingRoutes from './routes/shipping.js';
 import couponRoutes from './routes/coupons.js';
 import rmaRoutes from './routes/rma.js';
 import stockAlertRoutes from './routes/stockAlerts.js';
+import opsRoutes, { recordRequestMetric } from './routes/ops.js';
 import seoRoutes, { injectProductSeoIntoHtml, resolveBaseUrl } from './routes/seo.js';
 import Product from './models/Product.js';
 
 import { env } from './config/env.js';
 import { logger } from './utils/logger.js';
+import { createDistributedRateLimitStore } from './utils/cache.js';
+import { captureException } from './utils/errorTracker.js';
 
 const fallbackOrigins = [
   'https://electromart-server-4b6n.onrender.com',
@@ -72,6 +75,8 @@ export const createApp = () => {
 
     const start = Date.now();
     res.on('finish', () => {
+      const durationMs = Date.now() - start;
+      recordRequestMetric(res.statusCode, durationMs);
       if (env.NODE_ENV !== 'test') {
         logger.info(
           {
@@ -79,7 +84,7 @@ export const createApp = () => {
             method: req.method,
             path: req.path,
             statusCode: res.statusCode,
-            durationMs: Date.now() - start,
+            durationMs,
           },
           'HTTP request'
         );
@@ -88,19 +93,25 @@ export const createApp = () => {
     next();
   });
 
-  // Global API rate limit + stricter auth endpoint rate limit
+  // Global API rate limit + stricter auth endpoint rate limit (Redis REST backed when configured)
+  const apiWindowMs = 15 * 60 * 1000;
+  const apiStore = createDistributedRateLimitStore('rl:api:', apiWindowMs);
+  const authStore = createDistributedRateLimitStore('rl:auth:', apiWindowMs);
+
   const apiLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
+    windowMs: apiWindowMs,
     max: 300,
     standardHeaders: true,
     legacyHeaders: false,
+    ...(apiStore ? { store: apiStore } : {}),
   });
 
   const authLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
+    windowMs: apiWindowMs, // 15 minutes
     max: 20, // limit each IP to 20 requests per window
     standardHeaders: true,
     legacyHeaders: false,
+    ...(authStore ? { store: authStore } : {}),
   });
 
   app.use('/api', apiLimiter);
@@ -169,6 +180,7 @@ export const createApp = () => {
   app.use('/api/coupons', couponRoutes);
   app.use('/api/rma', rmaRoutes);
   app.use('/api/stock-alerts', stockAlertRoutes);
+  app.use('/api/ops', opsRoutes);
   app.use(seoRoutes);
 
   // Return clean JSON 404 for unknown API paths
@@ -225,6 +237,13 @@ export const createApp = () => {
     const status = err?.status || err?.statusCode || 500;
     if (status >= 500) {
       logger.error({ err, requestId: req.requestId }, 'Unhandled server error');
+      captureException(err, {
+        requestId: req.requestId,
+        path: req.path,
+        method: req.method,
+        statusCode: status,
+        source: 'express',
+      }).catch(() => undefined);
     }
     return res.status(status).json({
       error: status >= 500 ? 'Internal server error' : err.message || 'Request failed',
