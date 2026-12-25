@@ -5,6 +5,7 @@ import { toast } from 'react-toastify';
 import { useCart } from '../context/CartContext';
 import { useCompare } from '../context/CompareContext';
 import { api, apiUrl, extractProducts } from '../utils/api';
+import { optimizeImageUrl } from '../utils/images';
 import ReviewSection from './ReviewSection';
 import './ProductDetail.css';
 
@@ -134,7 +135,7 @@ const ProductDetail = () => {
             <button type="button" className="zoom-close" onClick={() => setZoomed(false)} aria-label="Close zoom">
               <FiX size={24} />
             </button>
-            <img src={mainImage} alt="Zoom" className="zoomed-image" />
+            <img src={optimizeImageUrl(mainImage, { width: 1600 })} alt="Zoom" className="zoomed-image" />
           </div>
         </div>
       )}
@@ -149,7 +150,7 @@ const ProductDetail = () => {
               aria-label={`Zoom ${product.name}`}
             >
               <img
-                src={mainImage}
+                src={optimizeImageUrl(mainImage, { width: 1000 })}
                 alt={product.name}
                 className="main-image"
                 onError={(e) => (e.target.src = fallbackImage)}
@@ -170,8 +171,9 @@ const ProductDetail = () => {
                 aria-label={`View image ${i + 1}`}
               >
                 <img
-                  src={url}
+                  src={optimizeImageUrl(url, { width: 200 })}
                   alt={`thumb-${i}`}
+                  loading="lazy"
                   className={`thumbnail ${mainImage === url ? 'active' : ''}`}
                   onError={(e) => (e.target.src = fallbackImage)}
                 />
@@ -345,8 +347,9 @@ const ProductDetail = () => {
           {suggestions.map((s) => (
             <Link to={`/product/${s._id}`} key={s._id} className="suggestion-card">
               <img
-                src={s.photoUrls?.[0] || fallbackImage}
+                src={optimizeImageUrl(s.photoUrls?.[0], { width: 400 }) || fallbackImage}
                 alt={s.name}
+                loading="lazy"
                 onError={(e) => (e.target.src = fallbackImage)}
               />
               <h4>{s.name}</h4>

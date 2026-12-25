@@ -8,6 +8,7 @@ import { useCart } from '../context/CartContext';
 import Hero from '../components/Hero';
 import PopularProducts from '../components/PopularProducts';
 import { apiUrl, extractProducts } from '../utils/api';
+import { optimizeImageUrl } from '../utils/images';
 import './App.css';
 
 // Helpers
@@ -204,7 +205,7 @@ const Home = () => {
                 >
                   <div className="imageWrapper">
                     <img
-                      src={product?.photoUrls?.[0] || IMG_FALLBACK}
+                      src={optimizeImageUrl(product?.photoUrls?.[0], { width: 600 }) || IMG_FALLBACK}
                       alt={product?.name || 'Product'}
                       loading="lazy"
                       onError={(e) => { e.currentTarget.src = IMG_FALLBACK; }}

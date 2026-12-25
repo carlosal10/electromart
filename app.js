@@ -22,6 +22,8 @@ import uploadRoutes from './routes/uploads.js';
 import shippingRoutes from './routes/shipping.js';
 import couponRoutes from './routes/coupons.js';
 import rmaRoutes from './routes/rma.js';
+import seoRoutes, { injectProductSeoIntoHtml, resolveBaseUrl } from './routes/seo.js';
+import Product from './models/Product.js';
 
 import { env } from './config/env.js';
 import { logger } from './utils/logger.js';
@@ -165,6 +167,7 @@ export const createApp = () => {
   app.use('/api/shipping', shippingRoutes);
   app.use('/api/coupons', couponRoutes);
   app.use('/api/rma', rmaRoutes);
+  app.use(seoRoutes);
 
   // Return clean JSON 404 for unknown API paths
   app.use('/api', (_req, res) => {
@@ -180,6 +183,26 @@ export const createApp = () => {
   const staticDir = possibleBuildDirs.find((d) => fs.existsSync(d));
   if (staticDir) {
     app.use(express.static(staticDir));
+
+    // Inject dynamic OpenGraph & JSON-LD Product structured data for rich WhatsApp/social/Google previews
+    app.get('/product/:id', async (req, res) => {
+      const indexPath = path.join(staticDir, 'index.html');
+      try {
+        if (mongoose.isValidObjectId(req.params.id)) {
+          const query = Product.findById(req.params.id);
+          const product = query && typeof query.lean === 'function' ? await query.lean() : await query;
+          if (product && fs.existsSync(indexPath)) {
+            const rawHtml = fs.readFileSync(indexPath, 'utf8');
+            const injected = injectProductSeoIntoHtml(rawHtml, product, resolveBaseUrl(req));
+            res.setHeader('Cache-Control', 'public, max-age=300');
+            return res.type('html').send(injected);
+          }
+        }
+      } catch (err) {
+        logger.warn({ err: err.message, productId: req.params.id }, 'SEO product injection failed; serving default SPA shell');
+      }
+      return res.sendFile(indexPath);
+    });
 
     // SPA fallback: serve index.html for non-API routes so client-side routing works
     app.get('*', (req, res, next) => {

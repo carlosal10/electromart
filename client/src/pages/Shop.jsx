@@ -6,6 +6,7 @@ import { toast } from 'react-toastify';
 import { useCart } from '../context/CartContext';
 import { useCompare } from '../context/CompareContext';
 import { apiUrl, extractProducts } from '../utils/api';
+import { optimizeImageUrl } from '../utils/images';
 import './Shop.css';
 
 const IMG_FALLBACK =
@@ -348,7 +349,7 @@ const Shop = ({ presetPopular = false }) => {
                   >
                     <img
                       className="shop-card-img"
-                      src={product?.photoUrls?.[0] || IMG_FALLBACK}
+                      src={optimizeImageUrl(product?.photoUrls?.[0], { width: 600 }) || IMG_FALLBACK}
                       alt={product?.name || 'Product'}
                       loading="lazy"
                       onError={(e) => {
