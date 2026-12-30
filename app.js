@@ -60,8 +60,37 @@ export const createApp = (options = {}) => {
   // Respect X-Forwarded-For behind reverse proxies (e.g. Render) so rate limiting uses client IP
   app.set('trust proxy', 1);
 
-  // Apply common security headers
-  app.use(helmet());
+  // Apply common security headers with SPA + Cloudinary compatible CSP
+  const extraOrigins = [
+    process.env.RENDER_EXTERNAL_URL,
+    process.env.PUBLIC_SITE_URL,
+  ]
+    .filter(Boolean)
+    .map((u) => String(u).replace(/\/+$/, ''));
+  const effectiveAllowedOrigins = Array.from(new Set([...allowedOrigins, ...extraOrigins]));
+
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+          fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
+          imgSrc: ["'self'", 'data:', 'blob:', 'https://res.cloudinary.com', 'https:'],
+          connectSrc: [
+            "'self'",
+            'https://api.cloudinary.com',
+            'https://res.cloudinary.com',
+            ...effectiveAllowedOrigins,
+          ],
+          objectSrc: ["'none'"],
+          upgradeInsecureRequests: env.NODE_ENV === 'production' ? [] : null,
+        },
+      },
+    })
+  );
 
   // Attach a correlation request ID and emit safe structured request logs
   app.use((req, res, next) => {
@@ -117,19 +146,27 @@ export const createApp = (options = {}) => {
   app.use('/api', apiLimiter);
   app.use('/api/auth', authLimiter);
 
+  const isSameOriginRequest = (req, origin) => {
+    if (!origin) return true;
+    const host = req.get('host');
+    if (!host) return false;
+    try {
+      return new URL(origin).host.toLowerCase() === host.toLowerCase();
+    } catch {
+      return false;
+    }
+  };
+
   app.use(
-    cors({
-      origin(origin, callback) {
-        if (!origin || allowedOrigins.includes(origin)) {
-          callback(null, true);
-        } else {
-          logger.warn({ origin }, 'CORS blocked');
-          const err = new Error('CORS not allowed for this origin');
-          err.status = 403;
-          callback(err);
-        }
-      },
-      credentials: true,
+    cors((req, callback) => {
+      const origin = req.header('Origin');
+      if (!origin || isSameOriginRequest(req, origin) || effectiveAllowedOrigins.includes(origin)) {
+        return callback(null, { origin: true, credentials: true });
+      }
+      logger.warn({ origin }, 'CORS blocked');
+      const err = new Error('CORS not allowed for this origin');
+      err.status = 403;
+      return callback(err);
     })
   );
 
@@ -187,6 +224,12 @@ export const createApp = (options = {}) => {
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API route not found' });
   });
+
+  // Serve legacy local product images when referenced by older catalog records
+  const uploadsDir = path.join(process.cwd(), 'uploads');
+  if (fs.existsSync(uploadsDir)) {
+    app.use('/uploads', express.static(uploadsDir));
+  }
 
   // Serve frontend static assets when a build is present.
   // We prefer a top-level `build/` directory, fallback to `client/build/`.

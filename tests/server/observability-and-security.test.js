@@ -56,4 +56,20 @@ describe('observability and security hardening', () => {
     expect(response.status).toBe(413);
     expect(response.body.error).toBe('Request payload too large');
   });
+
+  it('allows same-origin requests with Origin header (Vite module/CSS assets) while blocking untrusted origins', async () => {
+    const sameOriginRes = await request(app)
+      .get('/health')
+      .set('Host', 'electromart-fpy6.onrender.com')
+      .set('Origin', 'https://electromart-fpy6.onrender.com');
+    expect(sameOriginRes.status).toBe(200);
+    expect(sameOriginRes.headers['content-security-policy']).toContain('https://res.cloudinary.com');
+    expect(sameOriginRes.headers['content-security-policy']).toContain('https://api.cloudinary.com');
+
+    const evilOriginRes = await request(app)
+      .get('/health')
+      .set('Host', 'electromart-fpy6.onrender.com')
+      .set('Origin', 'https://evil-attacker.example.com');
+    expect(evilOriginRes.status).toBe(403);
+  });
 });

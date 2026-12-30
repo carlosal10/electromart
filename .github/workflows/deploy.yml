@@ -25,6 +25,9 @@ jobs:
         run: npm ci
 
       - name: Build React App
+        env:
+          VITE_BASE_PATH: './'
+          VITE_API_BASE_URL: https://electromart-fpy6.onrender.com
         run: npm run build
 
       - name: Deploy to GitHub Pages

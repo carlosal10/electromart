@@ -15,14 +15,20 @@ const readEnvBase = () => {
   } else if (metaEnv?.REACT_APP_API_BASE_URL) {
     v = metaEnv.REACT_APP_API_BASE_URL;
   } else if (typeof window !== 'undefined' && window.__API_BASE__) {
-    // Next, use a runtime override if defined on the window (set in index.html).
     v = window.__API_BASE__;
   }
-  // If neither environment nor window override is provided, fall back to the deployed API origin.
-  if (!v) {
-    v = 'https://electromart-server-4b6n.onrender.com';
+
+  if (v) {
+    return normalizeBaseUrl(v);
   }
-  return normalizeBaseUrl(v);
+
+  // On static GitHub Pages hosting (no co-located backend), call the deployed Render API.
+  if (typeof window !== 'undefined' && window.location?.hostname?.endsWith('.github.io')) {
+    return 'https://electromart-fpy6.onrender.com';
+  }
+
+  // Otherwise use same-origin relative `/api/...` (works on Render, custom domains, and Vite dev proxy).
+  return '';
 };
 
 export const API_BASE_URL = readEnvBase();
