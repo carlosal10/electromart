@@ -32,6 +32,7 @@ const CartPage = () => {
   const [paymentComplete, setPaymentComplete] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState(null);
   const [guestOrderToken, setGuestOrderToken] = useState('');
+  const [cardAuthUrl, setCardAuthUrl] = useState('');
   const [paymentState, setPaymentState] = useState(null);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [retryingPayment, setRetryingPayment] = useState(false);
@@ -57,6 +58,42 @@ const CartPage = () => {
       ? { headers: { Authorization: `Bearer ${token}` } }
       : {};
   };
+
+  // Verify returning Paystack Card checkout callback (?payment=card&reference=...)
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const params = new URLSearchParams(window.location.search);
+    const reference = params.get('reference') || params.get('trxref');
+    if (params.get('payment') !== 'card' || !reference) return undefined;
+
+    let active = true;
+    const verifyCard = async () => {
+      try {
+        const storedGuest = !localStorage.getItem('token')
+          ? sessionStorage.getItem('guestOrderToken')
+          : null;
+        const opts = storedGuest ? { headers: { Authorization: `Bearer ${storedGuest}` } } : {};
+        const { data } = await api.get(
+          `/api/payments/card/verify/${encodeURIComponent(reference)}`,
+          opts
+        );
+        if (!active || !data) return;
+        setForm((prev) => ({ ...prev, paymentMethod: 'card' }));
+        setConfirmedOrder({ orderId: data.orderId, totalCost: data.totalCost });
+        setPaymentState(data);
+        setPaymentComplete(true);
+        if (data.paymentStatus === 'paid') {
+          toast.success('Card payment confirmed!');
+        }
+      } catch (err) {
+        if (active) toast.error(err.message || 'Could not verify card payment.');
+      }
+    };
+    verifyCard();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Load delivery zones from backend (falls back gracefully to defaults)
   useEffect(() => {
@@ -198,6 +235,7 @@ const CartPage = () => {
       items: cart.map((item) => ({
         productId: item._id,
         quantity: item.quantity,
+        ...(item.variantLabel ? { variantLabel: item.variantLabel } : {}),
         ...(item.includeInstallation ? { includeInstallation: true } : {}),
       })),
       customerEmail: form.email.trim(),
@@ -210,6 +248,7 @@ const CartPage = () => {
 
     try {
       setIsLoading(true);
+      setCardAuthUrl('');
 
       // 1. Create pending order (authenticated or guest checkout)
       const orderEndpoint = hasUserToken ? '/api/orders' : '/api/orders/guest';
@@ -229,7 +268,7 @@ const CartPage = () => {
         }
       }
 
-      // 2. If M-Pesa, trigger STK Push for the server-verified order
+      // 2. Payment provider step (M-Pesa STK Push or Paystack Card)
       if (form.paymentMethod === 'mpesa') {
         const { data: mpesaRes } = await api.post(
           '/api/payments/stkpush',
@@ -251,6 +290,30 @@ const CartPage = () => {
           totalCost: createdOrder.totalCost,
         });
         toast.info('Check your phone to complete the M-Pesa payment prompt.');
+      } else if (form.paymentMethod === 'card') {
+        const callbackUrl =
+          typeof window !== 'undefined' ? `${window.location.origin}/cart?payment=card` : '';
+        const { data: cardRes } = await api.post(
+          '/api/payments/card/initialize',
+          {
+            orderId: createdOrder.orderId,
+            callbackUrl,
+          },
+          getOrderAuthOpts(issuedGuestToken)
+        );
+
+        if (!cardRes?.success || !cardRes?.authorizationUrl) {
+          throw new Error(cardRes?.error || 'Failed to initialize card checkout.');
+        }
+
+        setCardAuthUrl(cardRes.authorizationUrl);
+        setPaymentState({
+          orderId: createdOrder.orderId,
+          paymentStatus: 'payment_requested',
+          orderStatus: 'payment_requested',
+          totalCost: createdOrder.totalCost,
+        });
+        toast.info('Card checkout session ready — complete payment securely via Paystack.');
       }
 
       setConfirmedOrder(createdOrder);
@@ -259,6 +322,8 @@ const CartPage = () => {
       toast.success(
         form.paymentMethod === 'mpesa'
           ? 'Order created! Complete payment on your phone.'
+          : form.paymentMethod === 'card'
+          ? 'Order created! Complete card payment to confirm.'
           : 'Order placed successfully!'
       );
     } catch (err) {
@@ -325,8 +390,14 @@ const CartPage = () => {
   const renderOrderHeading = () => {
     if (form.paymentMethod === 'cod') return 'Order Confirmed (Cash on Delivery)';
     if (paymentState?.paymentStatus === 'paid') return 'Payment Confirmed — Order Paid';
-    if (paymentState?.paymentStatus === 'failed') return 'M-Pesa Payment Not Completed';
-    return 'Order Created — Awaiting M-Pesa Confirmation';
+    if (paymentState?.paymentStatus === 'failed') {
+      return form.paymentMethod === 'card'
+        ? 'Card Payment Not Completed'
+        : 'M-Pesa Payment Not Completed';
+    }
+    return form.paymentMethod === 'card'
+      ? 'Order Created — Complete Card Payment'
+      : 'Order Created — Awaiting M-Pesa Confirmation';
   };
 
   return (
@@ -359,8 +430,51 @@ const CartPage = () => {
             )}
             <p>
               <strong>Payment Method:</strong>{' '}
-              {form.paymentMethod === 'cod' ? 'Cash on Delivery' : 'M-Pesa STK Push'}
+              {form.paymentMethod === 'cod'
+                ? 'Cash on Delivery'
+                : form.paymentMethod === 'card'
+                ? 'Card (Visa / Mastercard)'
+                : 'M-Pesa STK Push'}
             </p>
+
+            {form.paymentMethod === 'card' && (
+              <div
+                style={{
+                  margin: '0.75rem 0',
+                  padding: '0.85rem',
+                  borderRadius: '8px',
+                  background: paymentState?.paymentStatus === 'paid' ? '#dcfce7' : '#e0f2fe',
+                }}
+              >
+                <p style={{ margin: '0 0 0.5rem' }}>
+                  <strong>Card Payment Status:</strong>{' '}
+                  {(paymentState?.paymentStatus || 'payment_requested').replace('_', ' ')}
+                </p>
+                {paymentState?.mpesaReceiptNumber && (
+                  <p style={{ margin: '0 0 0.5rem' }}>
+                    <strong>Payment Reference:</strong> {paymentState.mpesaReceiptNumber}
+                  </p>
+                )}
+                {cardAuthUrl && paymentState?.paymentStatus !== 'paid' && (
+                  <a
+                    href={cardAuthUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      display: 'inline-block',
+                      padding: '0.55rem 1rem',
+                      borderRadius: '6px',
+                      background: '#0f172a',
+                      color: '#ffffff',
+                      textDecoration: 'none',
+                      fontWeight: 600,
+                    }}
+                  >
+                    Complete Card Payment (Paystack)
+                  </a>
+                )}
+              </div>
+            )}
 
             {form.paymentMethod === 'mpesa' && (
               <div
@@ -644,6 +758,7 @@ const CartPage = () => {
                   onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })}
                 >
                   <option value="mpesa">Pay via M-Pesa</option>
+                  <option value="card">Pay by Card (Visa / Mastercard)</option>
                   <option value="cod">Cash on Delivery</option>
                 </select>
                 {form.paymentMethod === 'mpesa' && (

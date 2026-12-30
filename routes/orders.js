@@ -17,7 +17,7 @@ import { logger } from '../utils/logger.js';
 
 const router = express.Router();
 
-const ALLOWED_PAYMENT_METHODS = ['mpesa', 'cod'];
+const ALLOWED_PAYMENT_METHODS = ['mpesa', 'cod', 'card'];
 const RESERVATION_TTL_MS = 15 * 60 * 1000;
 
 const generateOrderId = () => `ORD-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
@@ -63,12 +63,13 @@ const createVerifiedOrder = async (req, res, { isGuest = false } = {}) => {
     !ALLOWED_PAYMENT_METHODS.includes(normalizedMethod)
   ) {
     return res.status(400).json({
-      error: 'Valid items, contact details, delivery address, and payment method (mpesa or cod) are required.',
+      error: 'Valid items, contact details, delivery address, and payment method (mpesa, card, or cod) are required.',
     });
   }
 
-  // Normalize and aggregate requested product quantities and installation add-on choices by productId
-  const requestedByProductId = new Map();
+  // Normalize and aggregate requested product quantities, variant, and installation add-on choices
+  const requestedLines = new Map();
+  const productIdsSet = new Set();
   for (const item of items) {
     const rawId = item?.productId || item?._id;
     const qty = Number(item?.quantity);
@@ -76,8 +77,17 @@ const createVerifiedOrder = async (req, res, { isGuest = false } = {}) => {
       return res.status(400).json({ error: 'Each item must have a valid productId and positive integer quantity.' });
     }
     const idStr = String(rawId);
-    const prev = requestedByProductId.get(idStr) || { quantity: 0, includeInstallation: false };
-    requestedByProductId.set(idStr, {
+    const variantLabel = item?.variantLabel ? String(item.variantLabel).trim() : '';
+    const lineKey = `${idStr}::${variantLabel}`;
+    productIdsSet.add(idStr);
+    const prev = requestedLines.get(lineKey) || {
+      productId: idStr,
+      variantLabel,
+      quantity: 0,
+      includeInstallation: false,
+    };
+    requestedLines.set(lineKey, {
+      ...prev,
       quantity: prev.quantity + qty,
       includeInstallation: prev.includeInstallation || Boolean(item?.includeInstallation),
     });
@@ -86,7 +96,7 @@ const createVerifiedOrder = async (req, res, { isGuest = false } = {}) => {
   let reservedItems = [];
   let incrementedCouponId = null;
   try {
-    const requestedIds = Array.from(requestedByProductId.keys());
+    const requestedIds = Array.from(productIdsSet);
     const dbProducts = await Product.find({ _id: { $in: requestedIds } });
     const productsById = new Map(dbProducts.map((p) => [p._id.toString(), p]));
 
@@ -95,18 +105,36 @@ const createVerifiedOrder = async (req, res, { isGuest = false } = {}) => {
     let subtotal = 0;
     let installationTotal = 0;
 
-    for (const [productId, { quantity, includeInstallation }] of requestedByProductId.entries()) {
+    for (const { productId, variantLabel, quantity, includeInstallation } of requestedLines.values()) {
       const product = productsById.get(productId);
       if (!product) {
         return res.status(404).json({ error: `Product not found: ${productId}` });
       }
+
+      let matchedVariant = null;
+      if (variantLabel && Array.isArray(product.variants) && product.variants.length > 0) {
+        matchedVariant = product.variants.find(
+          (v) => v.label && v.label.toLowerCase() === variantLabel.toLowerCase()
+        );
+        if (!matchedVariant) {
+          return res.status(400).json({
+            error: `Selected variant "${variantLabel}" is not available for ${product.name}`,
+          });
+        }
+        if (typeof matchedVariant.stock === 'number' && matchedVariant.stock < quantity) {
+          return res.status(400).json({
+            error: `Insufficient stock for ${product.name} (${matchedVariant.label})`,
+          });
+        }
+      }
+
       if (!product.inStock || (typeof product.stock === 'number' && product.stock < quantity)) {
         return res.status(400).json({
           error: `Insufficient stock for ${product.name}`,
         });
       }
 
-      const unitPrice = Number(product.price);
+      const unitPrice = Number(matchedVariant ? matchedVariant.price : product.price);
       if (Number.isNaN(unitPrice) || unitPrice < 0) {
         return res.status(400).json({ error: `Invalid catalog price for ${product.name}` });
       }
@@ -117,8 +145,9 @@ const createVerifiedOrder = async (req, res, { isGuest = false } = {}) => {
 
       verifiedItems.push({
         productId: product._id,
-        sku: product.sku || undefined,
-        name: product.name,
+        sku: matchedVariant?.sku || product.sku || undefined,
+        variantLabel: matchedVariant?.label || undefined,
+        name: matchedVariant ? `${product.name} (${matchedVariant.label})` : product.name,
         price: unitPrice,
         quantity,
         includeInstallation: applyInstallation,
@@ -194,7 +223,10 @@ const createVerifiedOrder = async (req, res, { isGuest = false } = {}) => {
       paymentStatus: normalizedMethod === 'cod' ? 'cod' : 'pending',
       orderStatus: 'pending',
       stockReserved: true,
-      reservationExpiresAt: normalizedMethod === 'mpesa' ? new Date(Date.now() + RESERVATION_TTL_MS) : undefined,
+      reservationExpiresAt:
+        normalizedMethod === 'mpesa' || normalizedMethod === 'card'
+          ? new Date(Date.now() + RESERVATION_TTL_MS)
+          : undefined,
       date: new Date(),
     });
 

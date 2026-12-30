@@ -21,6 +21,7 @@ const orderSchema = new mongoose.Schema(
         _id: false,
         productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },
         sku: String,
+        variantLabel: String,
         name: String,
         price: Number,
         quantity: Number,

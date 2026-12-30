@@ -9,7 +9,7 @@ import { logger } from './logger.js';
 export const releaseExpiredReservations = async (now = new Date()) => {
   const expiredOrders = await Order.find({
     stockReserved: true,
-    paymentMethod: 'mpesa',
+    paymentMethod: { $in: ['mpesa', 'card'] },
     paymentStatus: { $in: ['pending', 'payment_requested'] },
     orderStatus: { $in: ['pending', 'payment_requested'] },
     reservationExpiresAt: { $lte: now },

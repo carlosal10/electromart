@@ -41,5 +41,7 @@ services:
         sync: false
       - key: MPESA_CALLBACK_SECRET
         generateValue: true
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
       - key: RESERVATION_SWEEP_INTERVAL_MS
         value: "300000"

@@ -8,6 +8,7 @@ import mongoose from 'mongoose';
 import { rateLimit } from 'express-rate-limit';
 
 import mpesaRoutes from './routes/mpesa.js';
+import cardPaymentRoutes from './routes/cardPayments.js';
 import categoryRoutes from './routes/Category.js';
 import productRoutes from './routes/products.js';
 import ordersRoutes from './routes/orders.js';
@@ -205,6 +206,7 @@ export const createApp = (options = {}) => {
   app.use('/api/categories', categoryRoutes);
   app.use('/api/orders', ordersRoutes);
   app.use('/api/auth', authRoutes);
+  app.use('/api/payments/card', cardPaymentRoutes);
   app.use('/api/payments', mpesaRoutes);
   app.use('/api/hero', heroRoutes);
   app.use('/api/showcase', showcaseRoutes);

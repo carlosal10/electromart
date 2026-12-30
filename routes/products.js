@@ -22,12 +22,34 @@ const sanitizeSpecs = (rawSpecs) => {
   return clean;
 };
 
+const sanitizeVariants = (rawVariants) => {
+  if (!Array.isArray(rawVariants)) return undefined;
+  return rawVariants
+    .map((v) => {
+      const label = String(v?.label || '').trim();
+      const price = Number(v?.price);
+      if (!label || Number.isNaN(price) || price < 0) return null;
+      const stock = Number(v?.stock ?? 0);
+      const originalPrice = v?.originalPrice !== undefined ? Number(v.originalPrice) : undefined;
+      return {
+        label,
+        ...(v?.sku ? { sku: String(v.sku).trim() } : {}),
+        price,
+        ...(originalPrice !== undefined && !Number.isNaN(originalPrice) && originalPrice >= 0
+          ? { originalPrice }
+          : {}),
+        stock: Number.isNaN(stock) || stock < 0 ? 0 : Math.floor(stock),
+      };
+    })
+    .filter(Boolean);
+};
+
 // CREATE PRODUCT
 router.post('/', requireAuth, requireRole('admin'), validate(productCreateRules), async (req, res) => {
   try {
     const {
       name, price, stock, inStock, features, description,
-      mainCategory, subcategory, brand, colors, sizes,
+      mainCategory, subcategory, brand, colors, sizes, variants,
       photoUrls, isPopular, seasonalOffer, bestChoice,
       sku, condition, warrantyMonths, installationFee, whatsInTheBox, specs,
     } = req.body;
@@ -59,6 +81,7 @@ router.post('/', requireAuth, requireRole('admin'), validate(productCreateRules)
       brand: String(brand).trim(),
       colors: Array.isArray(colors) ? colors.map((c) => String(c).trim()).filter(Boolean) : [],
       sizes: Array.isArray(sizes) ? sizes.map((s) => String(s).trim()).filter(Boolean) : [],
+      variants: sanitizeVariants(variants) || [],
       photoUrls: photoUrls.map((url) => String(url).trim()).filter(Boolean),
       sku: sku ? String(sku).trim() : undefined,
       condition: ALLOWED_CONDITIONS.includes(condition) ? condition : 'new',
@@ -209,7 +232,7 @@ router.put('/:id', requireAuth, requireRole('admin'), validate(productUpdateRule
   try {
     const {
       name, price, stock, inStock, features, description,
-      mainCategory, subcategory, brand, colors, sizes,
+      mainCategory, subcategory, brand, colors, sizes, variants,
       photoUrls, isPopular, seasonalOffer, bestChoice,
       sku, condition, warrantyMonths, installationFee, whatsInTheBox, specs,
     } = req.body;
@@ -226,6 +249,8 @@ router.put('/:id', requireAuth, requireRole('admin'), validate(productUpdateRule
     if (brand !== undefined) updates.brand = String(brand).trim();
     if (Array.isArray(colors)) updates.colors = colors.map((c) => String(c).trim()).filter(Boolean);
     if (Array.isArray(sizes)) updates.sizes = sizes.map((s) => String(s).trim()).filter(Boolean);
+    const cleanVariants = sanitizeVariants(variants);
+    if (cleanVariants !== undefined) updates.variants = cleanVariants;
     if (Array.isArray(photoUrls)) updates.photoUrls = photoUrls.map((url) => String(url).trim()).filter(Boolean);
     if (sku !== undefined) updates.sku = String(sku).trim();
     if (condition !== undefined && ALLOWED_CONDITIONS.includes(condition)) updates.condition = condition;

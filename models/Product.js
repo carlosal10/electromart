@@ -13,6 +13,16 @@ const productSchema = new mongoose.Schema(
 
     colors: [String], // e.g., ["Red", "Black"]
     sizes: [String], // e.g., ["S", "M", "L"]
+    variants: [
+      {
+        _id: false,
+        label: { type: String, required: true, trim: true },
+        sku: { type: String, trim: true },
+        price: { type: Number, required: true, min: 0 },
+        originalPrice: { type: Number, min: 0 },
+        stock: { type: Number, default: 0, min: 0 },
+      },
+    ],
 
     sku: { type: String, trim: true, index: true, sparse: true },
     condition: {

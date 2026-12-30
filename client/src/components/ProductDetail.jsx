@@ -26,6 +26,7 @@ const ProductDetail = () => {
   const [suggestions, setSuggestions] = useState([]);
   const [selectedColor, setSelectedColor] = useState('');
   const [selectedSize, setSelectedSize] = useState('');
+  const [selectedVariant, setSelectedVariant] = useState(null);
   const [includeInstallation, setIncludeInstallation] = useState(false);
   const [mainImage, setMainImage] = useState('');
   const [zoomed, setZoomed] = useState(false);
@@ -42,6 +43,7 @@ const ProductDetail = () => {
   useEffect(() => {
     setAlertSubscribed(false);
     setIncludeInstallation(false);
+    setSelectedVariant(null);
     const fetchProduct = async () => {
       try {
         const res = await fetch(apiUrl(`/api/products/${id}`));
@@ -49,6 +51,9 @@ const ProductDetail = () => {
         const data = await res.json();
         setProduct(data);
         setMainImage(data.photoUrls?.[0] || fallbackImage);
+        if (Array.isArray(data.variants) && data.variants.length > 0) {
+          setSelectedVariant(data.variants[0]);
+        }
         recordRecentlyViewed(data);
         setError('');
       } catch (err) {
@@ -74,7 +79,11 @@ const ProductDetail = () => {
   }, [id]);
 
   const handleAddToCart = () => {
-    if (!product.inStock) {
+    const activeStockAvailable = selectedVariant
+      ? selectedVariant.stock === undefined || selectedVariant.stock > 0
+      : Boolean(product.inStock);
+
+    if (!product.inStock || !activeStockAvailable) {
       toast.warn('This product is out of stock.');
       return;
     }
@@ -91,6 +100,14 @@ const ProductDetail = () => {
 
     addToCart({
       ...product,
+      ...(selectedVariant
+        ? {
+            price: selectedVariant.price,
+            sku: selectedVariant.sku || product.sku,
+            variantLabel: selectedVariant.label,
+            name: `${product.name} (${selectedVariant.label})`,
+          }
+        : {}),
       selectedColor,
       selectedSize,
       includeInstallation: Boolean(includeInstallation && Number(product.installationFee) > 0),
@@ -229,15 +246,17 @@ const ProductDetail = () => {
                 {product.warrantyMonths ?? 12}-Month Warranty
               </span>
             )}
-            {product.sku && (
+            {(selectedVariant?.sku || product.sku) && (
               <span style={{ padding: '0.2rem 0.55rem', borderRadius: '999px', background: '#f1f5f9', color: '#475569' }}>
-                SKU: {product.sku}
+                SKU: {selectedVariant?.sku || product.sku}
               </span>
             )}
           </div>
 
-          <p className="price">Ksh {product.price.toLocaleString()}</p>
-          {product.originalPrice && product.discount && (
+          <p className="price">
+            Ksh {Number(selectedVariant ? selectedVariant.price : product.price).toLocaleString()}
+          </p>
+          {product.originalPrice && product.discount && !selectedVariant && (
             <p className="discount">
               Was Ksh {product.originalPrice.toLocaleString()} – Save {product.discount}%
             </p>
@@ -245,6 +264,41 @@ const ProductDetail = () => {
           <p className={`stock ${product.inStock ? 'in' : 'out'}`}>
             {product.inStock ? 'In Stock' : 'Out of Stock'}
           </p>
+
+          {Array.isArray(product.variants) && product.variants.length > 0 && (
+            <div style={{ margin: '0.85rem 0' }} role="group" aria-label="Select product variant">
+              <p style={{ margin: '0 0 0.45rem', fontWeight: 600, fontSize: '0.9rem' }}>
+                Option / Variant:
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                {product.variants.map((variant) => {
+                  const isActive = selectedVariant?.label === variant.label;
+                  const out = typeof variant.stock === 'number' && variant.stock <= 0;
+                  return (
+                    <button
+                      key={variant.label}
+                      type="button"
+                      disabled={out}
+                      onClick={() => setSelectedVariant(variant)}
+                      style={{
+                        padding: '0.45rem 0.85rem',
+                        borderRadius: '8px',
+                        border: isActive ? '2px solid #0f172a' : '1px solid #cbd5e1',
+                        background: isActive ? '#0f172a' : '#ffffff',
+                        color: isActive ? '#ffffff' : '#0f172a',
+                        fontWeight: 600,
+                        fontSize: '0.85rem',
+                        cursor: out ? 'not-allowed' : 'pointer',
+                        opacity: out ? 0.5 : 1,
+                      }}
+                    >
+                      {variant.label} — Ksh {Number(variant.price).toLocaleString()}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <p className="description">{product.description}</p>
 
