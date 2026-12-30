@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { CartContext } from '../context/CartContext';
 import { toast } from 'react-toastify';
 import { api } from '../utils/api';
@@ -18,6 +18,7 @@ const CartPage = () => {
   const {
     cart,
     updateQuantity,
+    toggleInstallation,
     removeFromCart,
     clearCart,
     totalItems,
@@ -30,6 +31,7 @@ const CartPage = () => {
   const [showProforma, setShowProforma] = useState(false);
   const [paymentComplete, setPaymentComplete] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState(null);
+  const [guestOrderToken, setGuestOrderToken] = useState('');
   const [paymentState, setPaymentState] = useState(null);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [retryingPayment, setRetryingPayment] = useState(false);
@@ -47,7 +49,14 @@ const CartPage = () => {
     mpesaPhone: '',
   });
 
-  const isLoggedIn = !!localStorage.getItem('token');
+  const isLoggedIn = Boolean(localStorage.getItem('token'));
+
+  const getOrderAuthOpts = (overrideToken) => {
+    const token = overrideToken || guestOrderToken;
+    return !localStorage.getItem('token') && token
+      ? { headers: { Authorization: `Bearer ${token}` } }
+      : {};
+  };
 
   // Load delivery zones from backend (falls back gracefully to defaults)
   useEffect(() => {
@@ -70,6 +79,19 @@ const CartPage = () => {
     [zones, shippingZone]
   );
 
+  const estimatedInstallation = useMemo(
+    () =>
+      cart.reduce(
+        (sum, item) =>
+          sum +
+          (item.includeInstallation && Number(item.installationFee) > 0
+            ? Number(item.installationFee) * Number(item.quantity || 1)
+            : 0),
+        0
+      ),
+    [cart]
+  );
+
   const estimatedShipping = useMemo(() => {
     if (!selectedZoneObj) return 0;
     if (selectedZoneObj.fee > 0 && selectedZoneObj.freeOver > 0 && totalCost >= selectedZoneObj.freeOver) {
@@ -79,7 +101,10 @@ const CartPage = () => {
   }, [selectedZoneObj, totalCost]);
 
   const estimatedDiscount = appliedCoupon?.discountAmount || 0;
-  const estimatedGrandTotal = Math.max(0, totalCost + estimatedShipping - estimatedDiscount);
+  const estimatedGrandTotal = Math.max(
+    0,
+    totalCost + estimatedInstallation + estimatedShipping - estimatedDiscount
+  );
 
   // Live poll M-Pesa payment status every 3s while awaiting user PIN confirmation
   useEffect(() => {
@@ -97,8 +122,13 @@ const CartPage = () => {
     let cancelled = false;
     const poll = async () => {
       try {
+        const opts =
+          !localStorage.getItem('token') && guestOrderToken
+            ? { headers: { Authorization: `Bearer ${guestOrderToken}` } }
+            : {};
         const { data } = await api.get(
-          `/api/payments/status/${encodeURIComponent(confirmedOrder.orderId)}`
+          `/api/payments/status/${encodeURIComponent(confirmedOrder.orderId)}`,
+          opts
         );
         if (!cancelled && data) {
           setPaymentState(data);
@@ -117,6 +147,7 @@ const CartPage = () => {
     paymentComplete,
     form.paymentMethod,
     confirmedOrder?.orderId,
+    guestOrderToken,
     paymentState?.paymentStatus,
     paymentState?.orderStatus,
   ]);
@@ -145,19 +176,11 @@ const CartPage = () => {
   };
 
   const handleCheckoutClick = () => {
-    if (!isLoggedIn) {
-      toast.info('Please login or signup to complete checkout.');
-      return navigate('/login');
-    }
     setShowCheckout(true);
   };
 
   const handlePlaceOrder = async () => {
-    const token = localStorage.getItem('token');
-    if (!token) {
-      toast.error('You must be logged in to place an order.');
-      return navigate('/login');
-    }
+    const hasUserToken = Boolean(localStorage.getItem('token'));
 
     if (!form.email.trim() || !form.phone.trim() || !form.address.trim()) {
       return toast.error('Please fill in email, phone number, and delivery address.');
@@ -175,6 +198,7 @@ const CartPage = () => {
       items: cart.map((item) => ({
         productId: item._id,
         quantity: item.quantity,
+        ...(item.includeInstallation ? { includeInstallation: true } : {}),
       })),
       customerEmail: form.email.trim(),
       customerPhone: form.phone.trim(),
@@ -187,19 +211,34 @@ const CartPage = () => {
     try {
       setIsLoading(true);
 
-      // 1. Create pending order on the backend (server calculates authoritative total & reserves stock)
-      const { data: orderRes } = await api.post('/api/orders', orderPayload);
+      // 1. Create pending order (authenticated or guest checkout)
+      const orderEndpoint = hasUserToken ? '/api/orders' : '/api/orders/guest';
+      const { data: orderRes } = await api.post(orderEndpoint, orderPayload);
       const createdOrder = orderRes?.order || {
         orderId: generatedOrderId,
         totalCost: estimatedGrandTotal,
       };
 
+      const issuedGuestToken = !hasUserToken && orderRes?.guestToken ? orderRes.guestToken : '';
+      if (issuedGuestToken) {
+        setGuestOrderToken(issuedGuestToken);
+        try {
+          sessionStorage.setItem('guestOrderToken', issuedGuestToken);
+        } catch {
+          // Ignore sessionStorage errors in restricted environments
+        }
+      }
+
       // 2. If M-Pesa, trigger STK Push for the server-verified order
       if (form.paymentMethod === 'mpesa') {
-        const { data: mpesaRes } = await api.post('/api/payments/stkpush', {
-          orderId: createdOrder.orderId,
-          phone: form.mpesaPhone.trim(),
-        });
+        const { data: mpesaRes } = await api.post(
+          '/api/payments/stkpush',
+          {
+            orderId: createdOrder.orderId,
+            phone: form.mpesaPhone.trim(),
+          },
+          getOrderAuthOpts(issuedGuestToken)
+        );
 
         if (!mpesaRes?.success) {
           throw new Error(mpesaRes?.error || 'Failed to send M-Pesa payment prompt.');
@@ -235,7 +274,9 @@ const CartPage = () => {
     setCheckingStatus(true);
     try {
       const { data } = await api.post(
-        `/api/payments/query/${encodeURIComponent(confirmedOrder.orderId)}`
+        `/api/payments/query/${encodeURIComponent(confirmedOrder.orderId)}`,
+        {},
+        getOrderAuthOpts()
       );
       setPaymentState(data);
       if (data?.paymentStatus === 'paid') {
@@ -256,10 +297,14 @@ const CartPage = () => {
     if (!confirmedOrder?.orderId || !form.mpesaPhone.trim()) return;
     setRetryingPayment(true);
     try {
-      const { data } = await api.post('/api/payments/stkpush', {
-        orderId: confirmedOrder.orderId,
-        phone: form.mpesaPhone.trim(),
-      });
+      const { data } = await api.post(
+        '/api/payments/stkpush',
+        {
+          orderId: confirmedOrder.orderId,
+          phone: form.mpesaPhone.trim(),
+        },
+        getOrderAuthOpts()
+      );
       if (!data?.success) {
         throw new Error(data?.error || 'Failed to resend M-Pesa prompt.');
       }
@@ -297,6 +342,12 @@ const CartPage = () => {
               <strong>Verified Total:</strong> Ksh{' '}
               {Number(confirmedOrder?.totalCost ?? estimatedGrandTotal).toLocaleString()}
             </p>
+            {Number(confirmedOrder?.installationTotal) > 0 && (
+              <p>
+                <strong>Installation Services:</strong> Ksh{' '}
+                {Number(confirmedOrder.installationTotal).toLocaleString()}
+              </p>
+            )}
             {Number(confirmedOrder?.shippingFee) > 0 && (
               <p><strong>Delivery Fee:</strong> Ksh {Number(confirmedOrder.shippingFee).toLocaleString()}</p>
             )}
@@ -377,9 +428,15 @@ const CartPage = () => {
                   View Receipt &amp; Warranty
                 </button>
               )}
-              <button type="button" onClick={() => navigate('/profile')}>
-                View My Orders
-              </button>
+              {isLoggedIn ? (
+                <button type="button" onClick={() => navigate('/profile')}>
+                  View My Orders
+                </button>
+              ) : (
+                <button type="button" onClick={() => navigate('/track-order')}>
+                  Track Order Anytime
+                </button>
+              )}
               <button type="button" onClick={() => navigate('/shop')}>
                 Continue Shopping
               </button>
@@ -415,7 +472,29 @@ const CartPage = () => {
                       style={{ width: '60px', borderRadius: '6px' }}
                     />
                   </td>
-                  <td>{item.name}</td>
+                  <td>
+                    <div>{item.name}</div>
+                    {Number(item.installationFee) > 0 && toggleInstallation && (
+                      <label
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.35rem',
+                          marginTop: '0.35rem',
+                          fontSize: '0.8rem',
+                          color: '#0369a1',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(item.includeInstallation)}
+                          onChange={() => toggleInstallation(item._id)}
+                        />
+                        Add installation (+ Ksh {Number(item.installationFee).toLocaleString()}/unit)
+                      </label>
+                    )}
+                  </td>
                   <td>
                     <small><strong>Features:</strong> {item.features}</small><br />
                     <small><strong>Description:</strong> {item.description}</small>
@@ -486,6 +565,11 @@ const CartPage = () => {
 
             <p><strong>Total Items:</strong> {totalItems}</p>
             <p><strong>Subtotal:</strong> Ksh {totalCost.toLocaleString()}</p>
+            {estimatedInstallation > 0 && (
+              <p>
+                <strong>Installation Services:</strong> Ksh {estimatedInstallation.toLocaleString()}
+              </p>
+            )}
             <p>
               <strong>Delivery ({selectedZoneObj?.label}):</strong>{' '}
               {estimatedShipping === 0 ? 'Free' : `Ksh ${estimatedShipping.toLocaleString()}`}
@@ -503,8 +587,17 @@ const CartPage = () => {
             {!showCheckout ? (
               <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <button type="button" onClick={handleCheckoutClick}>
-                  Proceed to Checkout
+                  {isLoggedIn ? 'Proceed to Checkout' : 'Checkout as Guest'}
                 </button>
+                {!isLoggedIn && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/login')}
+                    style={{ backgroundColor: '#0f172a' }}
+                  >
+                    Login to Checkout
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowProforma((prev) => !prev)}
@@ -518,7 +611,13 @@ const CartPage = () => {
               </div>
             ) : (
               <div className="checkout-form">
-                <h3>Checkout Details</h3>
+                <h3>{isLoggedIn ? 'Checkout Details' : 'Guest Checkout Details'}</h3>
+                {!isLoggedIn && (
+                  <p style={{ fontSize: '0.88rem', color: '#475569', marginBottom: '0.5rem' }}>
+                    Ordering as a guest — no account needed. Have an account?{' '}
+                    <Link to="/login">Sign in</Link>
+                  </p>
+                )}
                 <input
                   type="email"
                   placeholder="Email"
@@ -601,7 +700,14 @@ const CartPage = () => {
                 <tbody>
                   {cart.map((item) => (
                     <tr key={`proforma-${item._id}`}>
-                      <td>{item.name}</td>
+                      <td>
+                        {item.name}
+                        {item.includeInstallation && Number(item.installationFee) > 0 && (
+                          <div style={{ fontSize: '0.78rem', color: '#0369a1' }}>
+                            + Installation (Ksh {Number(item.installationFee).toLocaleString()}/unit)
+                          </div>
+                        )}
+                      </td>
                       <td>{item.sku || '—'}</td>
                       <td>{item.quantity}</td>
                       <td>Ksh {Number(item.price || 0).toLocaleString()}</td>
@@ -616,6 +722,12 @@ const CartPage = () => {
                   <span>Subtotal</span>
                   <span>Ksh {totalCost.toLocaleString()}</span>
                 </div>
+                {estimatedInstallation > 0 && (
+                  <div className="proforma-total-row">
+                    <span>Installation Services</span>
+                    <span>Ksh {estimatedInstallation.toLocaleString()}</span>
+                  </div>
+                )}
                 <div className="proforma-total-row">
                   <span>Delivery ({selectedZoneObj?.label})</span>
                   <span>{estimatedShipping === 0 ? 'Free' : `Ksh ${estimatedShipping.toLocaleString()}`}</span>

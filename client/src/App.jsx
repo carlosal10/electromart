@@ -25,6 +25,7 @@ const ProductDetail = lazy(() => import('./components/ProductDetail'));
 const Wishlist = lazy(() => import('./pages/Wishlist'));
 const Profile = lazy(() => import('./pages/Profile'));
 const OrderReceipt = lazy(() => import('./pages/OrderReceipt'));
+const TrackOrder = lazy(() => import('./pages/TrackOrder'));
 
 const AdminDashboard = lazy(() => import('./admin/AdminDashboard'));
 const AdminOverview = lazy(() => import('./admin/AdminOverview'));
@@ -73,6 +74,7 @@ const AppRoutes = () => {
           <Route path="/wishlist" element={<Wishlist />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/receipt/:orderId" element={<OrderReceipt />} />
+          <Route path="/track-order" element={<TrackOrder />} />
           <Route path="/orders" element={<Navigate to="/profile" replace />} />
 
           <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>}>

@@ -12,6 +12,7 @@ const Footer = () => (
           <li><Link to="/login">Login</Link></li>
           <li><Link to="/signup">Register</Link></li>
           <li><Link to="/orders">My Orders</Link></li>
+          <li><Link to="/track-order">Track Order</Link></li>
           <li><Link to="/profile">Profile</Link></li>
         </ul>
       </div>

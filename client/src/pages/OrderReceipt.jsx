@@ -24,7 +24,10 @@ const OrderReceipt = () => {
     let active = true;
     const loadOrder = async () => {
       try {
-        const { data } = await api.get(`/api/orders/${encodeURIComponent(orderId)}`);
+        const hasAuthToken = Boolean(localStorage.getItem('token'));
+        const guestToken = !hasAuthToken ? sessionStorage.getItem('guestOrderToken') : null;
+        const opts = guestToken ? { headers: { Authorization: `Bearer ${guestToken}` } } : {};
+        const { data } = await api.get(`/api/orders/${encodeURIComponent(orderId)}`, opts);
         if (active) {
           setOrder(data?.order || null);
           setError('');
@@ -46,24 +49,25 @@ const OrderReceipt = () => {
     return (
       <div className="receipt-page">
         <p style={{ color: '#b91c1c' }}>{error || 'Order receipt not found.'}</p>
-        <Link to="/profile" className="receipt-btn">Back to My Orders</Link>
+        <Link to="/track-order" className="receipt-btn">Track an Order</Link>
       </div>
     );
   }
 
   const orderDate = order.date || order.createdAt || new Date().toISOString();
   const subtotal = order.subtotal ?? order.totalCost ?? 0;
+  const installationTotal = order.installationTotal ?? 0;
   const shippingFee = order.shippingFee ?? 0;
   const discountAmount = order.discountAmount ?? 0;
-  const totalCost = order.totalCost ?? Math.max(0, subtotal + shippingFee - discountAmount);
+  const totalCost = order.totalCost ?? Math.max(0, subtotal + installationTotal + shippingFee - discountAmount);
   // Kenya 16% VAT inclusive breakdown
   const vatIncluded = Math.round((totalCost * 16) / 116);
 
   return (
     <div className="receipt-page">
       <div className="receipt-actions no-print">
-        <Link to="/profile" className="receipt-btn">
-          ← Back to My Orders
+        <Link to={localStorage.getItem('token') ? '/profile' : '/track-order'} className="receipt-btn">
+          ← {localStorage.getItem('token') ? 'Back to My Orders' : 'Track Another Order'}
         </Link>
         <button
           type="button"
@@ -130,7 +134,14 @@ const OrderReceipt = () => {
           <tbody>
             {(order.items || []).map((item, idx) => (
               <tr key={item.productId || idx}>
-                <td>{item.name}</td>
+                <td>
+                  {item.name}
+                  {item.includeInstallation && Number(item.installationFee) > 0 && (
+                    <div style={{ fontSize: '0.78rem', color: '#0369a1' }}>
+                      + Professional Installation ({formatKES(item.installationFee)}/unit)
+                    </div>
+                  )}
+                </td>
                 <td>{item.sku || '—'}</td>
                 <td>{item.quantity}</td>
                 <td>{formatKES(item.price)}</td>
@@ -150,6 +161,12 @@ const OrderReceipt = () => {
             <span>Subtotal</span>
             <span>{formatKES(subtotal)}</span>
           </div>
+          {installationTotal > 0 && (
+            <div className="receipt-total-row">
+              <span>Installation Services</span>
+              <span>{formatKES(installationTotal)}</span>
+            </div>
+          )}
           <div className="receipt-total-row">
             <span>Delivery Fee</span>
             <span>{shippingFee === 0 ? 'Free' : formatKES(shippingFee)}</span>

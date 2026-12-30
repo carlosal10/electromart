@@ -14,7 +14,8 @@ export const PAYMENT_STATUSES = ['pending', 'payment_requested', 'paid', 'failed
 const orderSchema = new mongoose.Schema(
   {
     orderId: { type: String, required: true, unique: true },
-    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: false, index: true },
+    isGuest: { type: Boolean, default: false },
     items: [
       {
         _id: false,
@@ -23,12 +24,15 @@ const orderSchema = new mongoose.Schema(
         name: String,
         price: Number,
         quantity: Number,
+        includeInstallation: { type: Boolean, default: false },
+        installationFee: { type: Number, default: 0 },
         warrantyMonths: { type: Number, default: 12 },
         photoUrl: String,
       },
     ],
     totalItems: Number,
     subtotal: Number,
+    installationTotal: { type: Number, default: 0 },
     shippingZone: { type: String, default: 'pickup' },
     shippingFee: { type: Number, default: 0 },
     couponCode: { type: String },

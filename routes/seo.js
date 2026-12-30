@@ -10,6 +10,7 @@ const STATIC_PUBLIC_PATHS = [
   { path: '/shop', priority: '0.9', changefreq: 'daily' },
   { path: '/products/popular', priority: '0.8', changefreq: 'daily' },
   { path: '/compare', priority: '0.7', changefreq: 'weekly' },
+  { path: '/track-order', priority: '0.7', changefreq: 'monthly' },
   { path: '/about', priority: '0.5', changefreq: 'monthly' },
   { path: '/shipping', priority: '0.6', changefreq: 'monthly' },
   { path: '/faq', priority: '0.6', changefreq: 'monthly' },

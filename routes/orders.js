@@ -1,10 +1,13 @@
 import express from 'express';
 import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
+import { rateLimit } from 'express-rate-limit';
 
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import Coupon from '../models/Coupon.js';
+import { env } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';
 import { InsufficientStockError, reserveStock, restoreStock } from '../utils/inventory.js';
 import { calculateShippingQuote } from '../utils/shipping.js';
@@ -19,8 +22,26 @@ const RESERVATION_TTL_MS = 15 * 60 * 1000;
 
 const generateOrderId = () => `ORD-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
-// POST /api/orders - Place new order with server-authoritative pricing & atomic stock reservation
-router.post('/', requireAuth, async (req, res) => {
+const normalizePhoneTail = (raw) => {
+  const digits = String(raw || '').replace(/\D/g, '');
+  return digits.length >= 9 ? digits.slice(-9) : digits;
+};
+
+const guestOrderLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const trackOrderLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const createVerifiedOrder = async (req, res, { isGuest = false } = {}) => {
   const {
     orderId,
     items,
@@ -46,8 +67,8 @@ router.post('/', requireAuth, async (req, res) => {
     });
   }
 
-  // Normalize and aggregate requested product quantities by productId
-  const quantityByProductId = new Map();
+  // Normalize and aggregate requested product quantities and installation add-on choices by productId
+  const requestedByProductId = new Map();
   for (const item of items) {
     const rawId = item?.productId || item?._id;
     const qty = Number(item?.quantity);
@@ -55,21 +76,26 @@ router.post('/', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'Each item must have a valid productId and positive integer quantity.' });
     }
     const idStr = String(rawId);
-    quantityByProductId.set(idStr, (quantityByProductId.get(idStr) || 0) + qty);
+    const prev = requestedByProductId.get(idStr) || { quantity: 0, includeInstallation: false };
+    requestedByProductId.set(idStr, {
+      quantity: prev.quantity + qty,
+      includeInstallation: prev.includeInstallation || Boolean(item?.includeInstallation),
+    });
   }
 
   let reservedItems = [];
   let incrementedCouponId = null;
   try {
-    const requestedIds = Array.from(quantityByProductId.keys());
+    const requestedIds = Array.from(requestedByProductId.keys());
     const dbProducts = await Product.find({ _id: { $in: requestedIds } });
     const productsById = new Map(dbProducts.map((p) => [p._id.toString(), p]));
 
     const verifiedItems = [];
     let totalItems = 0;
     let subtotal = 0;
+    let installationTotal = 0;
 
-    for (const [productId, quantity] of quantityByProductId.entries()) {
+    for (const [productId, { quantity, includeInstallation }] of requestedByProductId.entries()) {
       const product = productsById.get(productId);
       if (!product) {
         return res.status(404).json({ error: `Product not found: ${productId}` });
@@ -85,18 +111,25 @@ router.post('/', requireAuth, async (req, res) => {
         return res.status(400).json({ error: `Invalid catalog price for ${product.name}` });
       }
 
+      const catalogInstallFee = Math.max(0, Number(product.installationFee || 0));
+      const applyInstallation = Boolean(includeInstallation && catalogInstallFee > 0);
+      const itemInstallFee = applyInstallation ? catalogInstallFee : 0;
+
       verifiedItems.push({
         productId: product._id,
         sku: product.sku || undefined,
         name: product.name,
         price: unitPrice,
         quantity,
+        includeInstallation: applyInstallation,
+        installationFee: itemInstallFee,
         warrantyMonths: typeof product.warrantyMonths === 'number' ? product.warrantyMonths : 12,
         photoUrl: product.photoUrls?.[0] || '',
       });
 
       totalItems += quantity;
       subtotal += unitPrice * quantity;
+      installationTotal += itemInstallFee * quantity;
     }
 
     // Delivery fee calculation (defaults to pickup Ksh 0 when omitted for backward compatibility)
@@ -133,7 +166,7 @@ router.post('/', requireAuth, async (req, res) => {
       discountAmount = evaluation.discountAmount;
     }
 
-    const totalCost = Math.max(1, subtotal + shippingFee - discountAmount);
+    const totalCost = Math.max(1, subtotal + installationTotal + shippingFee - discountAmount);
 
     // Atomically reserve stock before creating the order to prevent concurrent overselling
     await reserveStock(verifiedItems);
@@ -144,10 +177,11 @@ router.post('/', requireAuth, async (req, res) => {
 
     const newOrder = new Order({
       orderId: resolvedOrderId,
-      user: req.user.id,
+      ...(isGuest ? { isGuest: true } : { user: req.user.id, isGuest: false }),
       items: verifiedItems,
       totalItems,
       subtotal,
+      installationTotal,
       shippingZone: shippingQuote.zoneId,
       shippingFee,
       couponCode: appliedCouponCode,
@@ -167,6 +201,19 @@ router.post('/', requireAuth, async (req, res) => {
     await newOrder.save();
     notifyOrderCreated(newOrder).catch(() => undefined);
 
+    if (isGuest) {
+      const guestToken = jwt.sign(
+        { role: 'guest', guestOrderId: newOrder.orderId },
+        env.JWT_SECRET,
+        { expiresIn: '2h' }
+      );
+      return res.status(201).json({
+        message: 'Guest order saved successfully',
+        order: newOrder,
+        guestToken,
+      });
+    }
+
     return res.status(201).json({ message: 'Order saved successfully', order: newOrder });
   } catch (err) {
     if (reservedItems.length > 0) {
@@ -183,12 +230,86 @@ router.post('/', requireAuth, async (req, res) => {
     logger.error({ err }, 'Order creation error');
     return res.status(500).json({ error: 'Failed to save order' });
   }
+};
+
+// POST /api/orders - Authenticated order placement
+router.post('/', requireAuth, (req, res) => createVerifiedOrder(req, res, { isGuest: false }));
+
+// POST /api/orders/guest - Guest checkout (returns order-scoped 2h guestToken for M-Pesa & receipt)
+router.post('/guest', guestOrderLimiter, (req, res) => createVerifiedOrder(req, res, { isGuest: true }));
+
+// POST /api/orders/track - Public self-service order lookup by Order ID + matching email or phone
+router.post('/track', trackOrderLimiter, async (req, res) => {
+  const rawOrderId = String(req.body?.orderId || '').trim();
+  const rawContact = String(req.body?.contact || '').trim();
+
+  if (!rawOrderId || !rawContact) {
+    return res.status(400).json({ error: 'Order ID and matching email or phone number are required.' });
+  }
+
+  try {
+    const order = await Order.findOne({ orderId: rawOrderId });
+    if (!order) {
+      return res.status(404).json({ error: 'No matching order found. Check your Order ID and contact details.' });
+    }
+
+    const emailMatch =
+      Boolean(order.customerEmail) &&
+      order.customerEmail.trim().toLowerCase() === rawContact.toLowerCase();
+    const inputTail = normalizePhoneTail(rawContact);
+    const orderTail = normalizePhoneTail(order.customerPhone);
+    const phoneMatch = Boolean(inputTail && inputTail.length >= 9 && inputTail === orderTail);
+
+    if (!emailMatch && !phoneMatch) {
+      return res.status(404).json({ error: 'No matching order found. Check your Order ID and contact details.' });
+    }
+
+    return res.json({
+      order: {
+        orderId: order.orderId,
+        date: order.date || order.createdAt,
+        orderStatus: order.orderStatus,
+        paymentMethod: order.paymentMethod,
+        paymentStatus: order.paymentStatus,
+        mpesaReceiptNumber: order.mpesaReceiptNumber || null,
+        shippingZone: order.shippingZone || 'pickup',
+        subtotal: order.subtotal ?? order.totalCost,
+        installationTotal: order.installationTotal ?? 0,
+        shippingFee: order.shippingFee ?? 0,
+        discountAmount: order.discountAmount ?? 0,
+        couponCode: order.couponCode || null,
+        totalCost: order.totalCost,
+        totalItems: order.totalItems,
+        items: (order.items || []).map((item) => ({
+          name: item.name,
+          sku: item.sku || null,
+          quantity: item.quantity,
+          price: item.price,
+          includeInstallation: Boolean(item.includeInstallation),
+          installationFee: item.installationFee || 0,
+          warrantyMonths: item.warrantyMonths ?? 12,
+        })),
+      },
+    });
+  } catch (err) {
+    logger.error({ err }, 'Order tracking lookup failed');
+    return res.status(500).json({ error: 'Could not look up order status.' });
+  }
 });
 
 // POST /api/orders/:orderId/cancel - customer cancels unpaid/pending order and restores reserved stock
 router.post('/:orderId/cancel', requireAuth, async (req, res) => {
   try {
-    const order = await Order.findOne({ orderId: req.params.orderId, user: req.user.id });
+    const filter =
+      req.user.role === 'guest'
+        ? req.user.guestOrderId === req.params.orderId
+          ? { orderId: req.params.orderId, isGuest: true }
+          : null
+        : { orderId: req.params.orderId, user: req.user.id };
+
+    if (!filter) return res.status(404).json({ error: 'Order not found' });
+
+    const order = await Order.findOne(filter);
     if (!order) {
       return res.status(404).json({ error: 'Order not found' });
     }
@@ -235,13 +356,20 @@ router.get('/my-orders', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/orders/:orderId - fetch single order receipt (owner or admin)
+// GET /api/orders/:orderId - fetch single order receipt (owner, scoped guest, or admin)
 router.get('/:orderId', requireAuth, async (req, res) => {
   try {
-    const filter =
-      req.user.role === 'admin'
-        ? { orderId: req.params.orderId }
-        : { orderId: req.params.orderId, user: req.user.id };
+    let filter;
+    if (req.user.role === 'admin') {
+      filter = { orderId: req.params.orderId };
+    } else if (req.user.role === 'guest') {
+      if (req.user.guestOrderId !== req.params.orderId) {
+        return res.status(404).json({ error: 'Order not found' });
+      }
+      filter = { orderId: req.params.orderId, isGuest: true };
+    } else {
+      filter = { orderId: req.params.orderId, user: req.user.id };
+    }
 
     const order = await Order.findOne(filter);
     if (!order) return res.status(404).json({ error: 'Order not found' });

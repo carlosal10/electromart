@@ -48,11 +48,22 @@ export const CartProvider = ({ children }) => {
       if (exists) {
         return prev.map(item =>
           item._id === product._id
-            ? { ...item, quantity: item.quantity + qty }
+            ? {
+                ...item,
+                quantity: item.quantity + qty,
+                includeInstallation: Boolean(product.includeInstallation || item.includeInstallation),
+              }
             : item
         );
       }
-      return [...prev, { ...product, quantity: qty }];
+      return [
+        ...prev,
+        {
+          ...product,
+          quantity: qty,
+          includeInstallation: Boolean(product.includeInstallation),
+        },
+      ];
     });
 
     // Open mini cart with animation
@@ -63,6 +74,16 @@ export const CartProvider = ({ children }) => {
     setCart(prev =>
       prev.map(item =>
         item._id === id ? { ...item, quantity: Math.max(1, quantity) } : item
+      )
+    );
+  };
+
+  const toggleInstallation = (id) => {
+    setCart(prev =>
+      prev.map(item =>
+        item._id === id
+          ? { ...item, includeInstallation: !item.includeInstallation }
+          : item
       )
     );
   };
@@ -81,6 +102,14 @@ export const CartProvider = ({ children }) => {
 
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
   const totalCost = cart.reduce((sum, item) => sum + item.quantity * item.price, 0);
+  const installationTotal = cart.reduce(
+    (sum, item) =>
+      sum +
+      (item.includeInstallation && Number(item.installationFee) > 0
+        ? Number(item.installationFee) * item.quantity
+        : 0),
+    0
+  );
 
   return (
     <CartContext.Provider
@@ -88,10 +117,12 @@ export const CartProvider = ({ children }) => {
         cart,
         addToCart,
         updateQuantity,
+        toggleInstallation,
         removeFromCart,
         clearCart,
         totalItems,
         totalCost,
+        installationTotal,
         orderId,
         isMiniCartOpen,
         setMiniCartOpen,

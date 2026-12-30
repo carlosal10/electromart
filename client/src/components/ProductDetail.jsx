@@ -26,6 +26,7 @@ const ProductDetail = () => {
   const [suggestions, setSuggestions] = useState([]);
   const [selectedColor, setSelectedColor] = useState('');
   const [selectedSize, setSelectedSize] = useState('');
+  const [includeInstallation, setIncludeInstallation] = useState(false);
   const [mainImage, setMainImage] = useState('');
   const [zoomed, setZoomed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -40,6 +41,7 @@ const ProductDetail = () => {
 
   useEffect(() => {
     setAlertSubscribed(false);
+    setIncludeInstallation(false);
     const fetchProduct = async () => {
       try {
         const res = await fetch(apiUrl(`/api/products/${id}`));
@@ -91,6 +93,7 @@ const ProductDetail = () => {
       ...product,
       selectedColor,
       selectedSize,
+      includeInstallation: Boolean(includeInstallation && Number(product.installationFee) > 0),
     });
 
     toast.success(`${product.name} added to cart!`);
@@ -286,9 +289,30 @@ const ProductDetail = () => {
           )}
 
           {Number(product.installationFee) > 0 && (
-            <p style={{ fontSize: '0.9rem', color: '#0f172a', background: '#f8fafc', padding: '0.5rem 0.75rem', borderRadius: '6px' }}>
-              Professional installation available (+ Ksh {Number(product.installationFee).toLocaleString()}).
-            </p>
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                fontSize: '0.92rem',
+                color: '#0f172a',
+                background: '#f0f9ff',
+                border: '1px solid #bae6fd',
+                padding: '0.6rem 0.85rem',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                marginBottom: '0.75rem',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={includeInstallation}
+                onChange={(e) => setIncludeInstallation(e.target.checked)}
+              />
+              <span>
+                Add Professional Installation (+ Ksh {Number(product.installationFee).toLocaleString()})
+              </span>
+            </label>
           )}
 
           {product.colors?.length > 0 && (

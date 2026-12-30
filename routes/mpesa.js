@@ -152,6 +152,13 @@ const applyPaymentOutcome = async (
   return 'failed';
 };
 
+const buildOrderOwnershipFilter = (orderId, user) => {
+  if (user?.role === 'guest') {
+    return user.guestOrderId === orderId ? { orderId, isGuest: true } : null;
+  }
+  return { orderId, user: user.id };
+};
+
 // POST /api/payments/stkpush - initiate or retry STK Push using server-owned order total
 router.post('/stkpush', requireAuth, async (req, res) => {
   const rawPhone = req.body?.phone || req.body?.phoneNumber;
@@ -174,7 +181,8 @@ router.post('/stkpush', requireAuth, async (req, res) => {
   }
 
   try {
-    const order = await Order.findOne({ orderId, user: req.user.id });
+    const orderFilter = buildOrderOwnershipFilter(orderId, req.user);
+    const order = orderFilter ? await Order.findOne(orderFilter) : null;
     if (!order) {
       return res.status(404).json({ error: 'Order not found.' });
     }
@@ -249,7 +257,7 @@ router.post('/stkpush', requireAuth, async (req, res) => {
         const tx = new PaymentTransaction({
           order: order._id,
           orderId: order.orderId,
-          user: req.user.id,
+          ...(req.user.id ? { user: req.user.id } : {}),
           provider: 'mpesa',
           phone: msisdn,
           amount,
@@ -286,7 +294,8 @@ router.post('/stkpush', requireAuth, async (req, res) => {
 // GET /api/payments/status/:orderId - live payment status polling for checkout UX
 router.get('/status/:orderId', requireAuth, async (req, res) => {
   try {
-    const order = await Order.findOne({ orderId: req.params.orderId, user: req.user.id });
+    const orderFilter = buildOrderOwnershipFilter(req.params.orderId, req.user);
+    const order = orderFilter ? await Order.findOne(orderFilter) : null;
     if (!order) {
       return res.status(404).json({ error: 'Order not found.' });
     }
@@ -306,7 +315,8 @@ router.post('/query/:orderId', requireAuth, async (req, res) => {
   }
 
   try {
-    const order = await Order.findOne({ orderId: req.params.orderId, user: req.user.id });
+    const orderFilter = buildOrderOwnershipFilter(req.params.orderId, req.user);
+    const order = orderFilter ? await Order.findOne(orderFilter) : null;
     if (!order) {
       return res.status(404).json({ error: 'Order not found.' });
     }
