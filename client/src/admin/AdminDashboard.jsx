@@ -7,6 +7,7 @@ import {
   MdListAlt,
   MdAddCircle,
   MdAssignmentReturn,
+  MdLocalOffer,
 } from 'react-icons/md';
 import './AdminDashboard.css';
 
@@ -35,6 +36,12 @@ const AdminDashboard = () => {
               <Link to="/admin/products">
                 <MdShoppingCart size={18} style={{ marginRight: 8 }} />
                 Products
+              </Link>
+            </li>
+            <li className={location.pathname === '/admin/coupons' ? 'active' : ''}>
+              <Link to="/admin/coupons">
+                <MdLocalOffer size={18} style={{ marginRight: 8 }} />
+                Coupons &amp; Promos
               </Link>
             </li>
             <li className={location.pathname === '/admin/users' ? 'active' : ''}>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
 import { api } from '../utils/api';
+import { downloadCsv } from '../utils/csv';
 
 const ORDER_STATUSES = [
   'pending',
@@ -61,6 +62,51 @@ const AdminOrders = () => {
     }
   };
 
+  const handleExportCsv = () => {
+    if (orders.length === 0) {
+      toast.info('No orders available to export.');
+      return;
+    }
+    const headers = [
+      'Order ID',
+      'Date',
+      'Customer Email',
+      'Customer Phone',
+      'Delivery Address',
+      'Shipping Zone',
+      'Items',
+      'Subtotal (KES)',
+      'Shipping Fee (KES)',
+      'Discount (KES)',
+      'Promo Code',
+      'Total (KES)',
+      'Payment Method',
+      'Payment Status',
+      'M-Pesa Receipt',
+      'Order Status',
+    ];
+    const rows = orders.map((o) => [
+      o.orderId || '',
+      o.date || o.createdAt ? new Date(o.date || o.createdAt).toISOString() : '',
+      o.customerEmail || '',
+      o.customerPhone || '',
+      o.deliveryAddress || '',
+      o.shippingZone || 'pickup',
+      o.totalItems ?? (Array.isArray(o.items) ? o.items.length : 0),
+      o.subtotal ?? o.totalCost ?? 0,
+      o.shippingFee ?? 0,
+      o.discountAmount ?? 0,
+      o.couponCode || '',
+      o.totalCost ?? 0,
+      o.paymentMethod || 'mpesa',
+      o.paymentStatus || 'pending',
+      o.mpesaReceiptNumber || '',
+      o.orderStatus || 'pending',
+    ]);
+    downloadCsv('electromart-orders.csv', headers, rows);
+    toast.success(`Exported ${orders.length} orders to CSV`);
+  };
+
   return (
     <div className="admin-section">
       <div className="admin-header">
@@ -80,6 +126,9 @@ const AdminOrders = () => {
               </option>
             ))}
           </select>
+          <button type="button" className="admin-btn" onClick={handleExportCsv}>
+            Export Orders CSV
+          </button>
         </div>
       </div>
 
@@ -100,6 +149,7 @@ const AdminOrders = () => {
                 <th>Total</th>
                 <th>Payment</th>
                 <th>Order Status</th>
+                <th>Receipt</th>
               </tr>
             </thead>
             <tbody>
@@ -128,6 +178,17 @@ const AdminOrders = () => {
                         </option>
                       ))}
                     </select>
+                  </td>
+                  <td>
+                    <a
+                      href={`/receipt/${encodeURIComponent(order.orderId)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="admin-btn"
+                      style={{ textDecoration: 'none', display: 'inline-block' }}
+                    >
+                      Receipt
+                    </a>
                   </td>
                 </tr>
               ))}

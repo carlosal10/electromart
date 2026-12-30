@@ -30,6 +30,7 @@ const AdminDashboard = lazy(() => import('./admin/AdminDashboard'));
 const AdminOverview = lazy(() => import('./admin/AdminOverview'));
 const AdminOrders = lazy(() => import('./admin/AdminOrders'));
 const AdminProducts = lazy(() => import('./admin/AdminProducts'));
+const AdminCoupons = lazy(() => import('./admin/AdminCoupons'));
 const AdminUsers = lazy(() => import('./admin/AdminUsers'));
 const AdminRma = lazy(() => import('./admin/AdminRma'));
 const AdminEntryPage = lazy(() => import('./admin/AdminEntryPage'));
@@ -79,6 +80,7 @@ const AppRoutes = () => {
             <Route path="overview" element={<AdminOverview />} />
             <Route path="orders" element={<AdminOrders />} />
             <Route path="products" element={<AdminProducts />} />
+            <Route path="coupons" element={<AdminCoupons />} />
             <Route path="users" element={<AdminUsers />} />
             <Route path="returns" element={<AdminRma />} />
             <Route path="data-entry" element={<AdminEntryPage />} />
