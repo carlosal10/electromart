@@ -8,6 +8,7 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { auditLog } from '../middleware/audit.js';
 import { restoreStock } from '../utils/inventory.js';
 import { notifyOrderStatusUpdated } from '../utils/notifications.js';
+import { seedStarterCatalog } from '../utils/starterCatalog.js';
 import { logger } from '../utils/logger.js';
 
 const router = express.Router();
@@ -172,6 +173,22 @@ router.patch('/users/:id/role', async (req, res) => {
   } catch (err) {
     logger.error({ err }, 'Failed to update user role');
     return res.status(500).json({ error: 'Failed to update user role' });
+  }
+});
+
+// POST /api/admin/seed-starter-catalog - idempotently seed starter categories, banners & sample products
+router.post('/seed-starter-catalog', async (req, res) => {
+  try {
+    const includeProducts = req.body?.includeProducts !== false;
+    const includeBanners = req.body?.includeBanners !== false;
+    const summary = await seedStarterCatalog({ includeProducts, includeBanners });
+    return res.json({
+      message: 'Starter catalog loaded successfully',
+      summary,
+    });
+  } catch (err) {
+    logger.error({ err }, 'Failed to seed starter catalog');
+    return res.status(500).json({ error: 'Failed to load starter catalog' });
   }
 });
 

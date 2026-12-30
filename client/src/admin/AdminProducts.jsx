@@ -42,6 +42,7 @@ const buildEditForm = (product) => ({
   features: product.features || '',
   whatsInTheBoxText: Array.isArray(product.whatsInTheBox) ? product.whatsInTheBox.join('\n') : '',
   specsText: specsToText(product.specs),
+  photoUrlsText: Array.isArray(product.photoUrls) ? product.photoUrls.join('\n') : '',
 });
 
 const AdminProducts = () => {
@@ -154,6 +155,14 @@ const AdminProducts = () => {
           .map((item) => item.trim())
           .filter(Boolean),
         specs: parseSpecsText(editForm.specsText),
+        ...(editForm.photoUrlsText.trim()
+          ? {
+              photoUrls: editForm.photoUrlsText
+                .split(/[\n,]/)
+                .map((u) => u.trim())
+                .filter(Boolean),
+            }
+          : {}),
       };
 
       const wasOutOfStock = !editingProduct.inStock || (editingProduct.stock ?? 0) <= 0;
@@ -535,6 +544,15 @@ const AdminProducts = () => {
                     id="edit-prod-specs"
                     value={editForm.specsText}
                     onChange={(e) => setEditForm({ ...editForm, specsText: e.target.value })}
+                  />
+                </div>
+                <div className="admin-field full">
+                  <label htmlFor="edit-prod-images">Product Image URLs (one per line)</label>
+                  <textarea
+                    id="edit-prod-images"
+                    placeholder="https://... or /uploads/DMH-Z6350BT.jpg"
+                    value={editForm.photoUrlsText}
+                    onChange={(e) => setEditForm({ ...editForm, photoUrlsText: e.target.value })}
                   />
                 </div>
               </div>

@@ -88,6 +88,13 @@ const AddBannerForm = () => {
         value={form.description}
         onChange={handleChange}
       />
+      <input
+        name="imageUrl"
+        placeholder="Banner Image URL (https://... or /uploads/...) — or upload file below"
+        aria-label="Banner image URL"
+        value={form.imageUrl}
+        onChange={handleChange}
+      />
       <input type="file" accept="image/*" onChange={handleImageUpload} />
       {form.imageUrl && (
         <img src={form.imageUrl} alt="Preview" className="preview-img" />

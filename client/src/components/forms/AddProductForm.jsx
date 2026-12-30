@@ -23,6 +23,7 @@ const ProductForm = ({ onSubmit }) => {
     installationFee: '0',
     whatsInTheBox: '',
     specsText: '',
+    imageUrlsText: '',
   });
 
   const [categories, setCategories] = useState([]);
@@ -53,6 +54,12 @@ const ProductForm = ({ onSubmit }) => {
     return sub?.brands || [];
   };
 
+  const parseImageUrlsText = (text) =>
+    String(text || '')
+      .split(/[\n,]/)
+      .map((u) => u.trim())
+      .filter(Boolean);
+
   const handleChange = e => {
     const { name, value } = e.target;
     setForm(prev => ({ ...prev, [name]: value }));
@@ -61,20 +68,23 @@ const ProductForm = ({ onSubmit }) => {
   const handleImageChange = async e => {
     const files = Array.from(e.target.files || []);
     const uploads = [];
-    const nextPreviews = [];
 
     for (const file of files) {
       try {
         const secureUrl = await uploadAdminImage(file, 'electromart/products');
         uploads.push(secureUrl);
-        nextPreviews.push(secureUrl);
       } catch (err) {
         toast.error(err.message || 'Image upload failed');
       }
     }
 
-    setForm(prev => ({ ...prev, photoUrls: uploads }));
-    setPreviews(nextPreviews);
+    if (uploads.length > 0) {
+      setForm(prev => ({
+        ...prev,
+        photoUrls: Array.from(new Set([...prev.photoUrls, ...uploads])),
+      }));
+      setPreviews(prev => Array.from(new Set([...prev, ...uploads])));
+    }
   };
 
   const parseSpecsText = (text) => {
@@ -90,6 +100,10 @@ const ProductForm = ({ onSubmit }) => {
     return result;
   };
 
+  const combinedPhotoUrls = Array.from(
+    new Set([...form.photoUrls, ...parseImageUrlsText(form.imageUrlsText)])
+  );
+
   const handleSubmit = e => {
     e.preventDefault();
 
@@ -97,8 +111,13 @@ const ProductForm = ({ onSubmit }) => {
       return toast.error('Category path incomplete');
     }
 
+    if (combinedPhotoUrls.length === 0) {
+      return toast.error('Add at least one image URL or upload a photo.');
+    }
+
     const payload = {
       ...form,
+      photoUrls: combinedPhotoUrls,
       colors: form.colors.split(',').map(c => c.trim()).filter(Boolean),
       sizes: form.sizes.split(',').map(s => s.trim()).filter(Boolean),
       whatsInTheBox: form.whatsInTheBox.split(',').map(w => w.trim()).filter(Boolean),
@@ -194,10 +213,19 @@ const ProductForm = ({ onSubmit }) => {
         </select>
       </div>
 
+      <textarea
+        name="imageUrlsText"
+        aria-label="Product image URLs"
+        placeholder="Paste Image URLs (one per line or comma-separated, e.g. https://... or /uploads/DMH-Z6350BT.jpg) — or upload files below"
+        rows={2}
+        value={form.imageUrlsText}
+        onChange={handleChange}
+      />
+
       <input type="file" multiple accept="image/*" onChange={handleImageChange} />
       <div className="preview-grid">
-        {previews.map((src, i) => (
-          <img key={i} src={src} alt="preview" className="preview-img" />
+        {Array.from(new Set([...previews, ...combinedPhotoUrls])).map((src, i) => (
+          <img key={`${src}-${i}`} src={src} alt="preview" className="preview-img" />
         ))}
       </div>
 
